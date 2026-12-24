@@ -15,7 +15,7 @@ function bridgeContext(opts={}){
   postMessage:(msg,target)=>posts.push({msg,target})};
  const win={parent,location:{origin,search:'?unifiedEfb=1'},addEventListener:(k,fn)=>listeners[k]=fn};
  Object.assign(win,opts);
- const get=id=>{if(!els.has(id))els.set(id,{textContent:'',disabled:false,removeAttribute(){}});return els.get(id)};
+ const get=id=>{if(!els.has(id))els.set(id,{textContent:'',disabled:false,removeAttribute(){},setAttribute(){}});return els.get(id)};
  const ctx={window:win,UNIFIED_EFB_ORIGIN:origin,IS_UNIFIED_EFB_EMBED:true,URLSearchParams,Date,
   document:{getElementById:get},$:s=>get(s.replace(/^#/,'').trim()),activePositionSource:'unified',lastPosition:null,
   clearPositionUi(message){ctx.lastPosition=null;get('simStatus').textContent=message},setPositionStatus(){},
@@ -83,4 +83,54 @@ test('embedded UI changes do not replace the chart, marker or native standalone 
    const q=html.match(new RegExp('\\./'+name.replace('.','\\.')+'\\?v=[^"\\s]+'))?.[0];
    assert.ok(q&&sw.includes(q),name+' cached with exact same revision');
  }
+});
+
+test('Classic EFB ignores standalone carousel preferences and the embedded simulator controls are hidden',()=>{
+ const html=read('web/index.html'),css=read('web/unified-efb-embed.css');
+ const body=html.slice(html.indexOf('<script id="charts-layout-preference-classic-default-r3">'),html.indexOf('</script>',html.indexOf('<script id="charts-layout-preference-classic-default-r3">'))).replace(/^<script[^>]+>/,'');
+ function setting(embed){
+  let stored='carousel',writes=0,assigned=0;
+  const inputs=[{value:'classic',checked:false},{value:'carousel',checked:false}],handlers={};
+  const ctx={document:{documentElement:{classList:{contains:()=>embed}},querySelector:()=>null,querySelectorAll:()=>inputs,
+    addEventListener:(name,fn)=>handlers[name]=fn,baseURI:'https://example.invalid/'},
+    localStorage:{getItem:()=>stored,setItem:(key,v)=>{writes++;stored=v}},window:{location:{assign(){assigned++}}},URL};
+  vm.createContext(ctx);vm.runInContext(body,ctx);handlers.DOMContentLoaded();
+  return {inputs,handlers,writes:()=>writes,stored:()=>stored,assigned:()=>assigned};
+ }
+ const embedded=setting(true);
+ assert.equal(embedded.inputs[0].checked,true);assert.equal(embedded.inputs[1].checked,false);
+ embedded.handlers.change({target:{name:'chartsLayoutMode',value:'carousel'}});
+ assert.equal(embedded.writes(),0);assert.equal(embedded.stored(),'carousel');assert.ok(embedded.inputs[0].checked);
+ embedded.handlers.click({target:{closest:()=>({})}});assert.equal(embedded.assigned(),0);
+ const standalone=setting(false);assert.ok(standalone.inputs[1].checked);
+ standalone.handlers.change({target:{name:'chartsLayoutMode',value:'classic'}});
+ assert.equal(standalone.writes(),1);assert.equal(standalone.stored(),'classic');
+ assert.match(css,/jp-unified-efb-embed \[data-route="simulator"\]/);
+ assert.match(css,/jp-unified-efb-embed #chartLayoutSettings label:has\(input\[value="carousel"\]\)/);
+ assert.match(productionFunction('renderRoute'),/IS_UNIFIED_EFB_EMBED&&name==="simulator"\)name="home"/);
+ assert.match(productionFunction("selectChart"),/if\(IS_UNIFIED_EFB_EMBED\)\{\s*const info=.*?\n\s*if\(!document.body.classList.contains\("viewer-fullscreen"\)\)void enterViewerFullscreen\(\)/);
+ assert.match(productionFunction("showPublishedExperimentalGeorefNotice"),/jpUnifiedGeorefDetail/);
+ assert.match(productionFunction("refreshUnifiedChartStatus"),/EXPIRED/);
+});
+test('only two-finger gestures outside an active chart are forwarded to trusted Unified parent',()=>{
+ const handlers={},posted=[];let chart=false;
+ const parent={location:{origin,pathname:'/b737-classic-simulator/panel-mosaic-lab/cockpit/'},
+  postMessage:(msg,target)=>posted.push({msg,target})};
+ const window={parent,location:{origin,search:'?unifiedEfb=1'},addEventListener:(name,fn)=>handlers[name]=fn};
+ const ctx={window,IS_UNIFIED_EFB_EMBED:true,UNIFIED_EFB_ORIGIN:origin,URLSearchParams,
+   document:{querySelector:()=>chart?{}:null,addEventListener:(name,fn,opts)=>{assert.equal(opts.passive,false);assert.equal(opts.capture,true);handlers[name]=fn}}};
+ vm.createContext(ctx);vm.runInContext(productionFunction('trustedUnifiedEfbParent')+'\n'+productionFunction('startUnifiedEfbPinchBridge'),ctx);
+ ctx.startUnifiedEfbPinchBridge();
+ const t=(id,x,y)=>({identifier:id,clientX:x,clientY:y,screenX:x*2,screenY:y*2});
+ function fire(type,touches){const event={type,touches,cancelable:true,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}};handlers[type](event);return event;}
+ assert.ok(!fire('touchstart',[t(1,10,20)]).prevented);assert.equal(posted.length,0);
+ assert.ok(fire('touchstart',[t(1,10,20),t(2,30,20)]).prevented);
+ assert.ok(fire('touchmove',[t(2,50,20),t(1,10,20)]).prevented);
+ assert.equal(posted[0].msg.kind,'pinch-start');assert.equal(posted[0].msg.distance,20);assert.equal(posted[1].msg.screenDistance,80);
+ assert.equal(posted[0].msg.type,'B737_EFB_PINCH_V1');assert.equal(posted[0].target,origin);
+ fire('touchend',[t(1,10,20)]);assert.equal(posted[2].msg.kind,'pinch-end');
+ chart=true;assert.ok(!fire('touchstart',[t(1,10,20),t(2,60,20)]).prevented);assert.ok(!fire('touchmove',[t(1,10,20),t(2,80,20)]).prevented);assert.equal(posted.length,3);
+ chart=false;fire('touchstart',[t(1,10,20),t(2,30,20)]);chart=true;
+ assert.ok(!fire('touchmove',[t(1,10,20),t(2,30,20)]).prevented);assert.equal(posted[4].msg.kind,'pinch-end');
+ parent.location.pathname='/OtherProject/';chart=false;fire('touchstart',[t(1,10,20),t(2,30,20)]);assert.equal(posted.length,5);
 });
