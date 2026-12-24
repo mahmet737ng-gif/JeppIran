@@ -38,6 +38,15 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const first=await page.locator("#viewerChart").innerText();
   await page.waitForFunction(()=>chartSlidePreviews.size>0,null,{timeout:25000});
   await page.evaluate(()=>{
+    const state=beginChartSwipe(1);
+    if(!state)throw Error("Fitted short swipe unavailable");
+    const threshold=Math.min(360,Math.max(140,state.width*.25));
+    updateChartSwipe(state,-threshold*.7,100,100);
+    finishChartSwipe(state,false);
+  });
+  await page.waitForFunction(()=>activeChartSlide===null,null,{timeout:3000});
+  assert.equal(await page.locator("#viewerChart").innerText(),first,"Sub-threshold fitted swipe must not page");
+  await page.evaluate(()=>{
    const state=beginChartSwipe(1);
    if(!state)throw Error("No adjacent chart swipe");
   });
@@ -147,17 +156,29 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await page.waitForFunction(()=>activeChartSlide===null,null,{timeout:3500});
   assert.equal(await page.evaluate(()=>selectedChart.page),edgeBefore,
     "Reversing a zoomed edge swipe must retain the current chart");
-  await page.evaluate(()=>{
+  // An edge continuation below the owner-approved quarter-width release threshold must spring back.
+  const swipeEdge=async fraction=>page.evaluate(fraction=>{
     const canvas=document.getElementById("pdfCanvas");
+    const width=document.getElementById("pdfStage").clientWidth;
+    const threshold=Math.min(360,Math.max(140,width*.25));
     const fire=(type,x)=>canvas.dispatchEvent(new PointerEvent(type,{
       bubbles:true,pointerId:88,pointerType:"touch",isPrimary:true,clientX:x,clientY:420
     }));
+    const x=510+52+threshold*fraction;
     fire("pointerdown",510);
-    fire("pointermove",745);
-    if(!activeChartSlide?.edgePaging||Math.abs(activeChartSlide.dx)<48)
-      throw Error("Long edge continuation failed to arm a chart transition");
-    fire("pointerup",745);
-  });
+    fire("pointermove",x);
+    if(!activeChartSlide?.edgePaging)throw Error("Edge continuation did not open preview");
+    const actual=Math.abs(activeChartSlide.dx);
+    if(fraction<1&&actual>=threshold||fraction>1&&actual<=threshold)
+      throw Error("Test did not reach the intended relative release distance");
+    fire("pointerup",x);
+    return {threshold,actual};
+  },fraction);
+  const short=await swipeEdge(.7);
+  await page.waitForFunction(()=>activeChartSlide===null,null,{timeout:3500});
+  assert.equal(await page.evaluate(()=>selectedChart.page),edgeBefore,"Sub-threshold edge continuation must not page");
+  const deliberate=await swipeEdge(1.35);
+  console.log("PASS edge release threshold: canceled/committed",short,deliberate);
   await page.waitForFunction(()=>activeChartSlide===null,null,{timeout:3500});
   await page.waitForFunction(before=>selectedChart?.page!==before,edgeBefore,{timeout:20000});
   await page.waitForFunction(()=>chartZoom===1 && document.getElementById("zoomValue")?.textContent==="100%",null,{timeout:20000});
