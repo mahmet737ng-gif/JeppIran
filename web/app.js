@@ -606,6 +606,32 @@ const AIRPORTS={
 
 let airportMetadata={}, airportRunwayMetadata={};
 let charts=[], manifest=null, enrouteValidityManifest=null, selectedAirport="", selectedChart=null, expanded=new Set();
+// Opt-in only for an actual iframe requested by Unified. If its parent is
+// untrusted, fail closed instead of restoring a saved device/bridge source.
+const IS_UNIFIED_EFB_EMBED=window.parent!==window&&
+  new URLSearchParams(location.search).get("unifiedEfb")==="1";
+const UNIFIED_EFB_ORIGIN="https://mahmet737ng-gif.github.io";
+if(IS_UNIFIED_EFB_EMBED)document.documentElement.classList.add("jp-unified-efb-embed");
+function trustedUnifiedEfbParent(win=window){
+  try{
+    return win.parent!==win&&new URLSearchParams(win.location.search).get("unifiedEfb")==="1"&&
+      win.location.origin===UNIFIED_EFB_ORIGIN&&win.parent.location.origin===UNIFIED_EFB_ORIGIN&&
+      /^\/b737-classic-simulator\/panel-mosaic-lab\/(?:cockpit|unified)\/(?:index\.html)?$/.test(win.parent.location.pathname);
+  }catch(_){return false}
+}
+function readUnifiedEfbPosition(event,win=window){
+  if(!trustedUnifiedEfbParent(win)||event.source!==win.parent||event.origin!==UNIFIED_EFB_ORIGIN)return null;
+  const m=event.data;
+  if(!m||typeof m!=="object"||Array.isArray(m)||m.type!=="JEPPIRAN_SIM_POSITION"||m.version!==1)return null;
+  if(m.valid===false)return Object.keys(m).every(k=>["type","version","valid"].includes(k))?{valid:false}:null;
+  if(m.valid!==true||!Object.keys(m).every(k=>["type","version","valid","position"].includes(k)))return null;
+  const p=m.position;
+  if(!p||typeof p!=="object"||Array.isArray(p)||!Object.keys(p).every(k=>["lat","lon","headingDeg","trackDeg"].includes(k)))return null;
+  const angle=v=>v==null||(typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<360);
+  if(!Number.isFinite(p.lat)||Math.abs(p.lat)>90||!Number.isFinite(p.lon)||Math.abs(p.lon)>180||!angle(p.headingDeg)||!angle(p.trackDeg))return null;
+  return {valid:true,position:{lat:p.lat,lon:p.lon,heading:p.headingDeg??null,track:p.trackDeg??null,
+    alt:null,groundspeed:null,accuracy:null,dme:null,timestamp:Date.now()}};
+}
 // Only the isolated R5 iframe may request a published chart in the original
 // Classic viewer. No other user-facing route, PDF or georeference is modified.
 const IS_PREVIEW_CLASSIC_EMBED=window.parent!==window &&
@@ -685,6 +711,7 @@ window.addEventListener("error",e=>{
 });
 
 function renderRoute(name){
+  if(IS_UNIFIED_EFB_EMBED&&name==="charts")closeAirportPicker();
   $$(".view").forEach(v=>v.classList.remove("active"));
   document.body.classList.remove("viewer-fullscreen");
   const el=$("#"+name+"View")||$("#homeView"); el.classList.add("active");
@@ -713,7 +740,7 @@ async function returnToJeppiranHome(){
   try{
     if(document.body.classList.contains("viewer-fullscreen")){
       await exitViewerFullscreen(true);
-    }else if(document.fullscreenElement||document.webkitFullscreenElement){
+    }else if(!IS_UNIFIED_EFB_EMBED&&(document.fullscreenElement||document.webkitFullscreenElement)){
       const exit=document.exitFullscreen||document.webkitExitFullscreen;
       if(exit)await exit.call(document);
     }
@@ -1287,7 +1314,7 @@ $("#airportSearch").addEventListener("input",e=>renderAirports(e.target.value));
 function selectAirport(icao){
   cancelChartDetail();chartDetail.page=null;
   selectedAirport=icao;selectedChart=null;airportTreeExpanded=true;profileTab="Overview";
-  closeAirportPicker();
+  if(!IS_UNIFIED_EFB_EMBED||!$("#chartsView").classList.contains("jp-airport-picker-open"))closeAirportPicker();
   window.jeppiranSelectedRunway=icao==="OIAA"?"32L":"";
   expanded=new Set();
   $("#chartsView").classList.remove("chart-open");
@@ -1849,8 +1876,9 @@ function refreshPositionStatus(){
   // Show source-agnostic states; connection source remains visible in details.
   const source=activePositionSource==="gps"?"DEVICE GPS":
     activePositionSource==="fsx"?"FSX":
-    activePositionSource==="xplane"?"X-PLANE":"SIMULATOR";
-  const from="Source: "+source+". ";
+    activePositionSource==="xplane"?"X-PLANE":activePositionSource==="unified"?"UNIFIED SIMULATOR":"SIMULATOR";
+  const liveLabel=activePositionSource==="unified"?"SIM LIVE":"POS LIVE";
+  const from="Source: "+source+". "+(activePositionSource==="unified"?"SIMULATOR ONLY — NOT FOR ACTUAL NAVIGATION. ":"");
   if(!activePositionSource){
     setPositionStatus("off","POS OFF","No position source selected.");
     return;
@@ -1861,7 +1889,7 @@ function refreshPositionStatus(){
   }
   const model=selectedChart&&georefByPage.get(Number(selectedChart.page));
   if(!selectedChart){
-    setPositionStatus("live","POS LIVE",from+"Position is live. Open a chart to display the aircraft.");
+    setPositionStatus("live",liveLabel,from+"Position is live. Open a chart to display the aircraft.");
     return;
   }
   if(!model){
@@ -1880,7 +1908,7 @@ function refreshPositionStatus(){
       from+"PDF printed-grid regional model for simulator QA only; independent positioning validation pending.");
     return;
   }
-  setPositionStatus("live","POS LIVE"+acc,from+"Position is live and inside this chart.");
+  setPositionStatus("live",liveLabel+acc,from+"Position is live and inside this chart.");
 }
 // Center aircraft at 150% and follow it as live simulator/GPS positions change.
 // Transform origin is 50% 0, while the PDF canvas sits centered horizontally in the stage.
@@ -2003,6 +2031,7 @@ function followAircraftAt(model,p,canvas){
   }
 }
 function ensureAircraftFollowControl(){
+  if(IS_UNIFIED_EFB_EMBED){$("#aircraftFollowBtn")?.remove();return}
   const stage=$("#pdfStage");
   if(!stage)return;
   let btn=$("#aircraftFollowBtn");
@@ -2067,7 +2096,11 @@ function updateAircraftMarker(){
   const x=p.x/model.width*canvas.clientWidth;
   const y=p.y/model.height*canvas.clientHeight;
   marker.style.left=x+"px";marker.style.top=y+"px";
-  marker.style.setProperty("--aircraft-heading",renderedGeoHeading(model,Number(pos.lat),Number(pos.heading),canvas)+"deg");
+  const direction=IS_UNIFIED_EFB_EMBED?(Number.isFinite(pos.heading)?pos.heading:pos.track):Number(pos.heading);
+  marker.style.setProperty("--aircraft-heading",renderedGeoHeading(model,Number(pos.lat),direction,canvas)+"deg");
+  // Position still paints the approved halo when both true directions are
+  // unavailable; never present a made-up north-pointing aircraft arrow.
+  if(IS_UNIFIED_EFB_EMBED){const arrow=marker.querySelector(".aircraft-heading-arrow");if(arrow)arrow.style.visibility=Number.isFinite(direction)?"":"hidden";}
   marker.classList.add("visible");
   updateTaxiDeviationClass(marker,pos);
   if(aircraftFollowEnabled)followAircraftAt(model,p,canvas);
@@ -2750,6 +2783,7 @@ function setupChartGestures(){
 setupChartGestures();
 
 function selectChart(c,options={}){
+  if(IS_UNIFIED_EFB_EMBED)closeAirportPicker();
   cancelChartSwipe();
   cancelAircraftFollow();
   taxiOffRouteCount=0;taxiOffRouteActive=false;
@@ -2778,7 +2812,7 @@ function selectChart(c,options={}){
   void showChartMetar(true,true);
   // On phones, choosing a procedure opens the chart immediately, rather
   // than leaving a tiny chart next to a permanent procedure column.
-  if(!IS_PREVIEW_CLASSIC_EMBED && window.matchMedia("(max-width: 749px)").matches &&
+  if(!IS_UNIFIED_EFB_EMBED && !IS_PREVIEW_CLASSIC_EMBED && window.matchMedia("(max-width: 749px)").matches &&
      !document.body.classList.contains("viewer-fullscreen")){
     enterViewerFullscreen();
   }
@@ -2867,6 +2901,7 @@ async function showChartMetar(autoHide=true,automatic=false,forceRefresh=false){
 }
 if(!IS_PREVIEW_CLASSIC_EMBED)setInterval(()=>showChartMetar(true,true,true),CHART_METAR_POLL_INTERVAL);
 $("#positionStatusBtn").addEventListener("click",()=>{
+  if(IS_UNIFIED_EFB_EMBED){refreshPositionStatus();return}
   const picker=$("#positionSourceDialog");
   if(!picker.open)picker.showModal();
 });
@@ -2877,6 +2912,7 @@ $("#selectDevicePositionBtn").addEventListener("click",()=>{
 });
 $("#selectSimulatorPositionBtn").addEventListener("click",()=>{
   $("#positionSourceDialog").close();
+  if(IS_UNIFIED_EFB_EMBED)return;
   const connected=(relaySocket&&relaySocket.readyState===WebSocket.OPEN)||(bridgeSocket&&bridgeSocket.readyState===WebSocket.OPEN);
   if((activePositionSource==="fsx"||activePositionSource==="xplane")&&connected){
     refreshPositionStatus();
@@ -3023,6 +3059,7 @@ function scheduleFullscreenRefit(delay=240){
 
 async function enterViewerFullscreen(){
   document.body.classList.add("viewer-fullscreen");
+  if(IS_UNIFIED_EFB_EMBED){scheduleFullscreenRefit(240);return}
   if(IS_PREVIEW_CLASSIC_EMBED){
     const btn=$("#chartCdfaBtn");
     window.parent.postMessage({type:"JEPPIRAN_PREVIEW_FULLSCREEN_V1",open:true,
@@ -3039,6 +3076,7 @@ async function enterViewerFullscreen(){
 async function exitViewerFullscreen(exitNative=true){
   setFullscreenChartDrawer(false);
   document.body.classList.remove("viewer-fullscreen");
+  if(IS_UNIFIED_EFB_EMBED){scheduleFullscreenRefit(240);return}
   if(IS_PREVIEW_CLASSIC_EMBED){
     window.parent.postMessage({type:"JEPPIRAN_PREVIEW_FULLSCREEN_V1",open:false},location.origin);
     scheduleFullscreenRefit(240);
@@ -3054,6 +3092,7 @@ async function exitViewerFullscreen(exitNative=true){
 $("#fullscreenBtn").addEventListener("click",enterViewerFullscreen);
 $("#fullscreenExitBtn").addEventListener("click",()=>exitViewerFullscreen(true));
 ["fullscreenchange","webkitfullscreenchange"].forEach(name=>document.addEventListener(name,()=>{
+  if(IS_UNIFIED_EFB_EMBED)return;
   const active=document.fullscreenElement||document.webkitFullscreenElement;
   if(!active&&document.body.classList.contains("viewer-fullscreen"))exitViewerFullscreen(false);
 }));
@@ -3206,7 +3245,7 @@ function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":
 
 
 /* ===== Position sources: iOS GPS + simulator WebSocket bridges ===== */
-let activePositionSource=localStorage.getItem("positionSource")||"";
+let activePositionSource=IS_UNIFIED_EFB_EMBED?"unified":(localStorage.getItem("positionSource")||"");
 let gpsWatchId=null, bridgeSocket=null, relaySocket=null, relayPingTimer=null, relayReconnectTimer=null, relayAwaitPositionTimer=null, relayHost="", relayTopic="", lastPosition=null, lastGpsFix=null;
 
 function positionNumber(v,d=5){return Number.isFinite(v)?Number(v).toFixed(d):"—"}
@@ -3221,8 +3260,9 @@ function simulatorDmePacket(packet){
   return {id,nm};
 }
 function updatePositionUi(p,source){
+  if(IS_UNIFIED_EFB_EMBED&&source!=="unified")return;
   lastPosition=p;
-  const sourceLabel=source==="gps"?"DEVICE GPS":source==="xplane"?"X-PLANE 11.5":source==="fsx"?"FSX":"POSITION";
+  const sourceLabel=source==="gps"?"DEVICE GPS":source==="xplane"?"X-PLANE 11.5":source==="fsx"?"FSX":source==="unified"?"UNIFIED SIMULATOR":"POSITION";
   $("#positionSource").textContent=sourceLabel;
   $("#positionDot").classList.add("live");
   $("#posLat").textContent=positionNumber(p.lat,6);
@@ -3238,7 +3278,7 @@ function updatePositionUi(p,source){
     const btn=$("#connectFsxBtn");if(btn){btn.disabled=false;btn.textContent="SIMULATOR CONNECTED"}
   }
   const badge=$("#viewerPositionBadge");
-  if(badge){badge.textContent="POS LIVE";badge.classList.add("live")}
+  if(badge){badge.textContent=source==="unified"?"SIM LIVE":"POS LIVE";badge.classList.add("live")}
   document.querySelectorAll(".source-card").forEach(x=>x.classList.remove("active"));
   if(source==="gps") $("#useGpsBtn").classList.add("active");
   if(source==="xplane") $("#useXpBtn").classList.add("active");
@@ -3271,6 +3311,7 @@ function stopBridge(){
   relaySocket=null;relayHost="";relayTopic="";
 }
 function disconnectPosition(message="Disconnected"){
+  if(IS_UNIFIED_EFB_EMBED)return;
   stopGps(); stopBridge(); activePositionSource=""; localStorage.removeItem("positionSource"); clearPositionUi(message);
 }
 function bearingBetween(a,b){
@@ -3279,6 +3320,7 @@ function bearingBetween(a,b){
   return (Math.atan2(y,x)/r+360)%360;
 }
 function startDeviceGps(){
+  if(IS_UNIFIED_EFB_EMBED)return;
   stopBridge();
   clearPositionUi("Requesting device position…");
   if(!navigator.geolocation){clearPositionUi("Geolocation is not supported by this browser.");return}
@@ -3305,7 +3347,7 @@ function startDeviceGps(){
   },{enableHighAccuracy:true,maximumAge:1000,timeout:12000});
 }
 const LOCAL_SIM_WEB=location.protocol==="http:"&&location.port==="8080";
-let bridgeTargetSource=LOCAL_SIM_WEB?"fsx":(localStorage.getItem("bridgeTargetSource")||(activePositionSource==="fsx"?"fsx":"xplane"));
+let bridgeTargetSource=IS_UNIFIED_EFB_EMBED?"":LOCAL_SIM_WEB?"fsx":(localStorage.getItem("bridgeTargetSource")||(activePositionSource==="fsx"?"fsx":"xplane"));
 const bridgeMeta={
   xplane:{label:"X-PLANE 11.5",title:"X-PLANE 11.5 BRIDGE",port:8765,securePort:8766,
     help:"Run the standalone JEPPIRAN X-Plane Bridge on the simulator PC, then connect using the WebSocket address printed by the bridge."},
@@ -3321,6 +3363,7 @@ function normalizeBridgeHost(value){
   return v;
 }
 function setBridgeTarget(source){
+  if(IS_UNIFIED_EFB_EMBED)return;
   bridgeTargetSource=bridgeMeta[source]?source:"xplane";
   localStorage.setItem("bridgeTargetSource",bridgeTargetSource);
   const xInput=$("#bridgeUrl"),fInput=$("#fsxPcIp");
@@ -3338,7 +3381,7 @@ function setBridgeTarget(source){
   if(bridgeTargetSource==="fsx")$("#useFsxBtn").classList.add("active");
 }
 function ensureLocalFsxSession(autoConnect=true){
-  if(!LOCAL_SIM_WEB)return;
+  if(IS_UNIFIED_EFB_EMBED||!LOCAL_SIM_WEB)return;
   if(bridgeTargetSource!=="fsx" || activePositionSource!=="fsx"){
     setBridgeTarget("fsx");
     activePositionSource="fsx";
@@ -3410,6 +3453,7 @@ function markFsxWaiting(message){
   setPositionStatus("waiting","POS OFF",message);
 }
 async function connectFsxRelay(host,{reconnect=false}={}){
+  if(IS_UNIFIED_EFB_EMBED)return;
   relayHost=host;
   relayTopic=await fsxRelayTopicFor(host);
   if(relayReconnectTimer){clearTimeout(relayReconnectTimer);relayReconnectTimer=null}
@@ -3500,6 +3544,7 @@ async function connectFsxRelay(host,{reconnect=false}={}){
 }
 
 function connectSimulatorBridge(){
+  if(IS_UNIFIED_EFB_EMBED)return;
   stopGps(); stopBridge();
   const source=bridgeTargetSource,meta=bridgeMeta[source]||bridgeMeta.xplane;
   let url="";
@@ -3545,6 +3590,7 @@ $("#useFsxBtn").addEventListener("click",()=>{setBridgeTarget("fsx");$("#fsxPcIp
 $("#connectBridgeBtn").addEventListener("click",()=>{setBridgeTarget("xplane");connectSimulatorBridge()});
 window.JEPPIRAN_FsxConnectorReady=true;
 window.jeppiranConnectFsx=()=>{
+  if(IS_UNIFIED_EFB_EMBED)return;
   const btn=$("#connectFsxBtn"),inline=$("#fsxInlineStatus");
   const host=normalizeBridgeHost(($("#fsxPcIp")&&$("#fsxPcIp").value)||"");
   if(!host){
@@ -3569,12 +3615,60 @@ window.jeppiranConnectFsx=()=>{
   }
 };
 $("#disconnectPositionBtn").addEventListener("click",()=>disconnectPosition());
-setBridgeTarget(bridgeTargetSource);
-if(LOCAL_SIM_WEB){
+function clearUnifiedEfbPosition(message){
+  // Only the in-memory ownship changes. Never modify a shared standalone
+  // positionSource, simulator host, route, chart, or device permission.
+  activePositionSource="unified";
+  clearPositionUi(message);
+  $("#positionSource").textContent="UNIFIED SIMULATOR";
+  setPositionStatus("waiting","POS OFF",message+" SIMULATOR ONLY — NOT FOR ACTUAL NAVIGATION.");
+}
+function startUnifiedEfbPosition(){
+  if(!IS_UNIFIED_EFB_EMBED)return;
+  for(const id of ["useGpsBtn","startGpsBtn","useXpBtn","useFsxBtn","connectBridgeBtn","connectFsxBtn","disconnectPositionBtn","selectSimulatorPositionBtn","selectDevicePositionBtn"]){
+    const button=document.getElementById(id);if(button){button.disabled=true;button.title="Position supplied by Unified EFB";}
+  }
+  $("#positionStatusBtn")?.removeAttribute("aria-haspopup");
+  $("#positionStatusBtn")?.removeAttribute("aria-controls");
+  if(!trustedUnifiedEfbParent(window)){clearUnifiedEfbPosition("Unified simulator parent unavailable.");return}
+  clearUnifiedEfbPosition("Waiting for the current Unified aircraft position.");
+  let readySent=false,acknowledged=false,attempts=0,readyTimer=null,staleTimer=null;
+  function ready(){
+    if(!trustedUnifiedEfbParent(window)||acknowledged||attempts>=3)return;
+    attempts++;
+    readySent=true;
+    window.parent.postMessage({type:"JEPPIRAN_SIM_POSITION_READY",version:1},UNIFIED_EFB_ORIGIN);
+    readyTimer=setTimeout(ready,1000);
+  }
+  window.addEventListener("message",event=>{
+    if(!readySent)return;
+    const message=readUnifiedEfbPosition(event,window);
+    if(!message)return;
+    acknowledged=true;clearTimeout(readyTimer);clearTimeout(staleTimer);
+    if(!message.valid){
+      if(lastPosition)clearUnifiedEfbPosition("Unified simulator position unavailable.");
+      else if($("#simStatus").textContent!=="Unified simulator position unavailable.")clearUnifiedEfbPosition("Unified simulator position unavailable.");
+      return;
+    }
+    activePositionSource="unified";
+    updatePositionUi(message.position,"unified");
+    staleTimer=setTimeout(()=>clearUnifiedEfbPosition("Unified simulator position timed out."),5000);
+  });
+  window.addEventListener("pageshow",event=>{
+    if(event.persisted){acknowledged=false;attempts=0;clearTimeout(readyTimer);clearTimeout(staleTimer);clearUnifiedEfbPosition("Waiting for the current Unified aircraft position.");ready()}
+  });
+  ready();
+}
+if(IS_UNIFIED_EFB_EMBED){
+  startUnifiedEfbPosition();
+}else{
+  setBridgeTarget(bridgeTargetSource);
+}
+if(!IS_UNIFIED_EFB_EMBED&&LOCAL_SIM_WEB){
   ensureLocalFsxSession(true);
-}else if(activePositionSource==="gps"){
+}else if(!IS_UNIFIED_EFB_EMBED&&activePositionSource==="gps"){
   setTimeout(startDeviceGps,500);
-}else if(activePositionSource==="fsx"&&localStorage.getItem("fsxPcHost")){
+}else if(!IS_UNIFIED_EFB_EMBED&&activePositionSource==="fsx"&&localStorage.getItem("fsxPcHost")){
   setBridgeTarget("fsx");
   setTimeout(()=>connectFsxRelay(localStorage.getItem("fsxPcHost")).catch(()=>{}),500);
 }
