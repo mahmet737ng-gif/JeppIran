@@ -18,13 +18,14 @@ test("chart tree belongs to the PDF's actual left white margin, with no separate
   assert.doesNotMatch(css,/flex:0 0 var\(--jp-chart-margin-width/);
   assert.match(css,/#chartsView\.chart-open #offlinePdfBtn,#chartsView\.chart-open #fullscreenBtn/);
 });
-test("short release-based reversible horizontal paging, two-axis kinetic pan and zoom to 50%",()=>{
+test("deliberate quarter-width release-based reversible horizontal paging, two-axis kinetic pan and zoom to 50%",()=>{
   const js=read("app.js");
   assert.match(js,/Math\.max\(\.5,Math\.min\(4,Number\(next\)/);
   assert.match(js,/Math\.max\(\.5,Math\.min\(4,next\)/);
   assert.match(js,/state\.reversing/);
   assert.match(js,/Math\.abs\(dx\)>7/);
-  assert.match(js,/Math\.abs\(state\.dx\)>=32/);
+  assert.match(js,/const commitDistance=Math\.min\(360,Math\.max\(140,state\.width\*\.25\)\)/);
+  assert.match(js,/const advance=!canceled&&!state\.reversing&&\s*Math\.abs\(state\.dx\)>=commitDistance/);
   assert.match(js,/function startPanInertia\(\)/);
   assert.match(js,/chartPanX\+=vx\*dt;chartPanY\+=vy\*dt/);
   assert.match(js,/Math\.hypot\(vx,vy\)>\.07&&progressed/);
@@ -83,7 +84,9 @@ test("PDF zoom sharpens from original vector page and edge paging requires overs
   assert.match(js,/chartDetail\.page=page;chartDetail\.quality=dpr/);
   assert.match(js,/chartHorizontalPanLimit\(\)/);
   assert.match(js,/extra>52&&adjacentChart\(direction\)/);
-  assert.match(js,/edgePaging\?Math\.abs\(state\.dx\)>=48/);
+  assert.match(js,/const continuation=Math\.max\(0,overshoot-slideGesture\.edgeThreshold\)/);
+  assert.match(js,/const commitDistance=Math\.min\(360,Math\.max\(140,state\.width\*\.25\)\)/);
+  assert.match(js,/Math\.abs\(state\.dx\)>=commitDistance/);
   assert.match(js,/state\.reversing/);
   assert.match(js,/zoom:chartZoom,panX:chartZoom>1\.001\?chartPanX:0/);
 });
