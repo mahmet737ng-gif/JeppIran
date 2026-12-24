@@ -1235,21 +1235,52 @@ function utcCycleDate(date){
 }
 /* Compact terminal currency indicator used by Home and each airport header.
    A chart cycle issue date is not a substitute for an individual chart's effective date. */
+/* Jeppesen Digital Terminal Charts issue schedule (not AIRAC NavData):
+   https://ww2.jeppesen.com/update-cycle-and-effective-dates-schedule/
+   Requested reference cycle 26-2026: 18 Dec through 31 Dec 2026 inclusive.
+   This compares installed metadata only; an expected cycle is not a chart update. */
+function expectedTerminalCycleStatus(source,now=Date.now()){
+  const expected="2626",from=Date.UTC(2026,11,18),until=Date.UTC(2027,0,1);
+  const actual=String(source?.cycle||source?.version||"").replace(/^V/i,"");
+  const actualVersion=String(source?.version||source?.cycle||"").replace(/^V/i,"");
+  const installed=/^26(0[1-9]|1\d|2[0-6])$/.test(actual)&&actual===actualVersion?actual:null;
+  const display=source?terminalDisplayCycle(source):null;
+  const active=Number.isFinite(now)&&now>=from&&now<until;
+  const datesMatch=parseUtcCycleDate(source?.display_effective_from)?.getTime()===from&&
+    parseUtcCycleDate(source?.display_effective_to)?.getTime()===until-86400000;
+  const identity=installed===expected&&typeof source?.source==="string"&&source.source.trim()&&
+    /^[a-f0-9]{64}$/i.test(String(source?.source_sha256||""));
+  // Never infer that a newer display label or the schedule itself updates a PDF.
+  const sourceMatches=!!(identity&&datesMatch);
+  let override=null;
+  if(active&&!sourceMatches)override=installed&&Number(installed)<Number(expected)?"expired":"unknown";
+  return {expected,installed,display,active,sourceMatches,override};
+}
+function expectedTerminalCycleMarkup(source){
+  const c=expectedTerminalCycleStatus(source);
+  const expected="Expected 2626 · 18–31 Dec 2026";
+  const installed="Installed PDF "+(c.installed?"V"+c.installed:"unverified");
+  const display=c.display&&c.display!==c.installed?" · display V"+c.display:"";
+  const note=c.sourceMatches?" · source metadata matches schedule; verify individual charts":" · 2626 package not verified";
+  return '<small class="terminal-validity-note jp-expected-terminal-cycle">'+profileEsc(expected+" · "+installed+display+note)+'</small>';
+}
 function terminalValidityIndicator(){
+  const expectedMarkup=expectedTerminalCycleMarkup(manifest);
   const cycle=terminalRevisionWindow(manifest);
   if(!cycle){
     const heading='<b class="terminal-validity-label">TERMINAL CHARTS</b>'+
       '<strong class="terminal-validity-status">DATES UNAVAILABLE</strong>';
     const note='<small class="terminal-validity-note">Verify the installed chart cycle</small>';
-    return {state:"unknown",markup:heading+note,
-      profileMarkup:heading+'<div class="terminal-validity-dates"><span class="terminal-date-start">VALID FROM <b>UNAVAILABLE</b></span><span class="terminal-date-end">VALID TO <b>UNAVAILABLE</b></span></div>'+note};
+    return {state:"unknown",markup:heading+note+expectedMarkup,
+      profileMarkup:heading+'<div class="terminal-validity-dates"><span class="terminal-date-start">VALID FROM <b>UNAVAILABLE</b></span><span class="terminal-date-end">VALID TO <b>UNAVAILABLE</b></span></div>'+note+expectedMarkup};
   }
   const now=Date.now();
   const expired=now>=cycle.until.getTime();
   const pending=now<cycle.from.getTime();
-  const state=expired?"expired":pending?"unknown":"current";
-  const label=expired?"UPDATE OVERDUE":pending?"NOT YET EFFECTIVE":"CYCLE CURRENT";
-  const note=expired?"New cycle due "+utcCycleDate(cycle.until)+" — update charts":
+  const comparison=expectedTerminalCycleStatus(manifest,now);
+  const state=comparison.override||(expired?"expired":pending?"unknown":"current");
+  const label=state==="expired"?"UPDATE OVERDUE":state==="unknown"?(pending?"NOT YET EFFECTIVE":"CYCLE UNVERIFIED"):"CYCLE CURRENT";
+  const note=comparison.override?"Expected cycle 2626 source package not verified":expired?"New cycle due "+utcCycleDate(cycle.until)+" — update charts":
     pending?"Scheduled issue "+utcCycleDate(cycle.from):
     "Next issue "+utcCycleDate(cycle.until);
   // Show the inclusive calendar-day range in airport profiles only.
@@ -1264,8 +1295,8 @@ function terminalValidityIndicator(){
   const noteMarkup='<small class="terminal-validity-note">'+profileEsc('TerminalCharts '+cycle.cycle+' '+shortTerminalCycleRange(cycle)+' · '+note)+'</small>';
   return {
     state,
-    markup:heading+noteMarkup,
-    profileMarkup:heading+period+noteMarkup
+    markup:heading+noteMarkup+expectedMarkup,
+    profileMarkup:heading+period+noteMarkup+expectedMarkup
   };
 }
 function refreshUnifiedChartStatus(){
@@ -1293,10 +1324,10 @@ function updateTerminalValidityDisplay(){
 function profileValidityMarkup(){
   const now=Date.now(),term=terminalRevisionWindow(manifest);
   const tExpired=!!term&&now>=term.until.getTime();
-  const termState=term?(tExpired?"expired":"current"):"unknown";
-  const termStatus=term?(tExpired?"UPDATE OVERDUE":"CYCLE CURRENT"):"DATES UNAVAILABLE";
+  const termState=expectedTerminalCycleStatus(manifest,now).override||(term?(tExpired?"expired":"current"):"unknown");
+  const termStatus=termState==="expired"?"UPDATE OVERDUE":termState==="current"?"CYCLE CURRENT":"DATES UNAVAILABLE";
   const termDates=term?"Issued "+utcCycleDate(term.from)+" · Next issue "+utcCycleDate(term.until):"No verified issue schedule for this cycle";
-  const termWarning=tExpired?
+  const termWarning=(termState==="expired"&&term)?
     '<div class="profile-validity-warning" role="alert">New terminal chart cycle due since '+profileEsc(utcCycleDate(term.until))+'. Update charts and verify individual effective dates.</div>':
     '<small class="profile-validity-footnote">Cycle issue schedule; individual chart effective dates may differ.</small>';
   const e=enrouteValidityManifest;
@@ -3747,6 +3778,10 @@ function startUnifiedEfbPosition(){
   ready();
 }
 if(IS_UNIFIED_EFB_EMBED){
+  // Critical embed controls are hidden directly as well as by versioned CSS.
+  const embeddedHidden=[...document.querySelectorAll('[data-route="simulator"],#simulatorView,#positionSourceDialog,.chart-layout-standalone-note'),
+    document.querySelector('#chartLayoutSettings input[value="carousel"]')?.closest("label")].filter(Boolean);
+  for(const el of embeddedHidden){el.hidden=true;el.style.setProperty("display","none","important");}
   startUnifiedEfbPosition();
   startUnifiedEfbPinchBridge();
 }else{
