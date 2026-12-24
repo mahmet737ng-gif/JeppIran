@@ -10,7 +10,8 @@
     OR:"Iraq",OT:"Qatar",OP:"Pakistan",UG:"Georgia",UD:"Armenia"
   })[String(code).slice(0,2)]||"";
   const escape=s=>String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  let query="",open=true,airportOpen=true;
+  const unifiedEmbed=document.documentElement.classList.contains("jp-unified-efb-embed");
+  let query="",open=!unifiedEmbed,airportOpen=true;
   // The PDF margin tree scales and pans with the chart. Convert the status
   // bar clearance from viewport pixels into PDF-local coordinates on iPad.
   const MIN_TOP_CLEARANCE=58;
@@ -20,6 +21,7 @@
   function positionTreeBelowStatusBar(){
     const host=document.getElementById("jpMarginChartTree");
     if(!host)return;
+    if(unifiedEmbed){host.style.removeProperty("top");host.style.removeProperty("max-height");return;}
     if(!document.body.classList.contains("viewer-fullscreen")||
        !document.getElementById("chartsView")?.classList.contains("chart-open")){
       host.style.removeProperty("top");
@@ -174,6 +176,7 @@
     refresh();
     queueSafePosition();
   }
+  if(unifiedEmbed)window.addEventListener("jeppiran-chart-selected",()=>{open=false;refresh()});
   window.addEventListener("jeppiran-chart-rendered",attach);
   // Chart selection and PDF decode occur asynchronously. Tree updates only
   // after the matching immutable PDF page has finished rendering.
