@@ -380,7 +380,7 @@ function togglePublishedExperimentalGeoref(){
 function showPublishedExperimentalGeorefNotice(){
   const stage=document.getElementById("pdfStage");
   if(!stage)return;
-  stage.querySelector("#provisionalGeorefWarning")?.remove();
+  document.getElementById("provisionalGeorefWarning")?.remove();
   const page=Number(selectedChart?.page);
   if(selectedChart?.airport==="OIII" && georefByPage.has(page))return;
   if(!experimentalEligibleGeoModels.has(page))return;
@@ -400,6 +400,11 @@ function showPublishedExperimentalGeorefNotice(){
   btn.style.cssText="background:#fbd28b;color:#422400;border:0;border-radius:6px;padding:5px 8px;cursor:pointer;font-weight:bold";
   btn.addEventListener("click",togglePublishedExperimentalGeoref);
   panel.appendChild(btn);
+  if(IS_UNIFIED_EFB_EMBED){
+    panel.style.cssText="display:flex;flex-direction:column;gap:8px";
+    $("#jpUnifiedGeorefDetail")?.appendChild(panel);
+    return;
+  }
   stage.style.position="relative";stage.appendChild(panel);
 }
 // OTHH flight-QA simulator release: additive, source-fingerprinted, and never override base.
@@ -632,6 +637,57 @@ function readUnifiedEfbPosition(event,win=window){
   return {valid:true,position:{lat:p.lat,lon:p.lon,heading:p.headingDeg??null,track:p.trackDeg??null,
     alt:null,groundspeed:null,accuracy:null,dme:null,timestamp:Date.now()}};
 }
+// Only non-chart embedded views may pass a two-finger gesture to the Unified
+// cockpit. The original chart keeps its native PDF pinch/pan/swipe handlers.
+function startUnifiedEfbPinchBridge(){
+  if(!IS_UNIFIED_EFB_EMBED||!trustedUnifiedEfbParent(window))return;
+  let gesture=null;
+  const chartActive=()=>!!document.querySelector("#chartsView.active.chart-open");
+  const sample=(a,b)=>{
+    const fields=[a.clientX,a.clientY,b.clientX,b.clientY,a.screenX,a.screenY,b.screenX,b.screenY];
+    if(!fields.every(Number.isFinite))return null;
+    const distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+    const screenDistance=Math.hypot(a.screenX-b.screenX,a.screenY-b.screenY);
+    if(distance<=0||screenDistance<=0)return null;
+    return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,distance,
+      screenX:(a.screenX+b.screenX)/2,screenY:(a.screenY+b.screenY)/2,screenDistance};
+  };
+  const emit=(kind,point)=>{
+    if(!point||!trustedUnifiedEfbParent(window))return;
+    window.parent.postMessage({type:"B737_EFB_PINCH_V1",version:1,kind,...point},UNIFIED_EFB_ORIGIN);
+  };
+  const end=()=>{
+    if(!gesture)return;
+    const last=gesture.last;gesture=null;
+    emit("pinch-end",last);
+  };
+  const onTouch=event=>{
+    if(!trustedUnifiedEfbParent(window)||chartActive()){end();return}
+    const touches=Array.from(event.touches||[]);
+    if(event.type==="touchcancel"||touches.length!==2){
+      if(gesture){end();if(event.cancelable)event.preventDefault();}
+      return;
+    }
+    if(!gesture&&event.type==="touchend")return;
+    const ids=gesture?.ids||touches.map(t=>t.identifier);
+    const a=touches.find(t=>t.identifier===ids[0]),b=touches.find(t=>t.identifier===ids[1]);
+    if(!a||!b){end();return}
+    const point=sample(a,b);
+    if(!point){end();return}
+    if(event.cancelable)event.preventDefault();
+    event.stopPropagation();
+    if(!gesture){
+      gesture={ids,last:point};
+      emit("pinch-start",point);
+    }else{
+      gesture.last=point;
+      emit("pinch-move",point);
+    }
+  };
+  for(const name of ["touchstart","touchmove","touchend","touchcancel"])
+    document.addEventListener(name,onTouch,{capture:true,passive:false});
+  window.addEventListener("pagehide",end);
+}
 // Only the isolated R5 iframe may request a published chart in the original
 // Classic viewer. No other user-facing route, PDF or georeference is modified.
 const IS_PREVIEW_CLASSIC_EMBED=window.parent!==window &&
@@ -711,13 +767,17 @@ window.addEventListener("error",e=>{
 });
 
 function renderRoute(name){
+  if(IS_UNIFIED_EFB_EMBED&&name==="simulator")name="home";
   if(IS_UNIFIED_EFB_EMBED&&name==="charts")closeAirportPicker();
   $$(".view").forEach(v=>v.classList.remove("active"));
   document.body.classList.remove("viewer-fullscreen");
   const el=$("#"+name+"View")||$("#homeView"); el.classList.add("active");
   const homeButton=$("#jpHomeBtn");
   if(homeButton)homeButton.hidden=el.id==="homeView"||el.id==="chartsView";
-  if(name==="charts"&&selectedChart)showChartMetar(true,true);
+  if(name==="charts"&&selectedChart){
+    if(IS_UNIFIED_EFB_EMBED)void enterViewerFullscreen();
+    showChartMetar(true,true);
+  }
   // When the app is being served by the FSX Local Web bridge, entering the
   // simulator page must always restore FSX as the active source instead of
   // falling back to a previously saved X-Plane selection.
@@ -726,6 +786,7 @@ function renderRoute(name){
   }
 }
 function route(name,replace=false){
+  if(IS_UNIFIED_EFB_EMBED&&name==="simulator")name="home";
   renderRoute(name);
   const hash="#"+name;
   if(location.hash!==hash){
@@ -1207,8 +1268,20 @@ function terminalValidityIndicator(){
     profileMarkup:heading+period+noteMarkup
   };
 }
+function refreshUnifiedChartStatus(){
+  if(!IS_UNIFIED_EFB_EMBED)return;
+  const info=$("#jpUnifiedChartStatus"),summary=$("#jpUnifiedChartStatusSummary");
+  if(!info||!summary)return;
+  const status=terminalValidityIndicator();
+  info.dataset.currency=status.state;
+  const validity=$("#jpUnifiedChartValidity");if(validity&&validity.innerHTML!==status.profileMarkup)validity.innerHTML=status.profileMarkup;
+  const currency=status.state==="expired"?" · EXPIRED":status.state==="unknown"?" · DATES?":"";
+  const next="SIM ONLY · "+(info.dataset.position||"POS OFF")+currency;
+  if(summary.textContent!==next)summary.textContent=next;
+}
 function updateTerminalValidityDisplay(){
   const status=terminalValidityIndicator();
+  if(IS_UNIFIED_EFB_EMBED)refreshUnifiedChartStatus();
   for(const id of ["homeTerminalValidity","profileTerminalValidity"]){
     const el=document.getElementById(id);
     if(!el)continue;
@@ -1868,6 +1941,14 @@ function setPositionStatus(state,text,detail=""){
   const label=btn.querySelector(".position-status-label");
   if(label)label.textContent=text||"GPS";
   btn.dataset.detail=detail||"";
+  if(IS_UNIFIED_EFB_EMBED){
+    const info=$("#jpUnifiedChartStatus");
+    if(info){
+      info.dataset.state=state||"off";info.dataset.position=text||"POS OFF";
+      const message=$("#jpUnifiedPositionDetail");if(message)message.textContent=detail||text||"Position unavailable";
+      refreshUnifiedChartStatus();
+    }
+  }
 }
 function chartHasGeoref(){
   return !!(selectedChart&&georefByPage.get(Number(selectedChart.page)));
@@ -2813,7 +2894,10 @@ function selectChart(c,options={}){
   void showChartMetar(true,true);
   // On phones, choosing a procedure opens the chart immediately, rather
   // than leaving a tiny chart next to a permanent procedure column.
-  if(!IS_UNIFIED_EFB_EMBED && !IS_PREVIEW_CLASSIC_EMBED && window.matchMedia("(max-width: 749px)").matches &&
+  if(IS_UNIFIED_EFB_EMBED){
+    const info=$("#jpUnifiedChartStatus");if(info)info.open=false;
+    if(!document.body.classList.contains("viewer-fullscreen"))void enterViewerFullscreen();
+  }else if(!IS_PREVIEW_CLASSIC_EMBED && window.matchMedia("(max-width: 749px)").matches &&
      !document.body.classList.contains("viewer-fullscreen")){
     enterViewerFullscreen();
   }
@@ -3631,6 +3715,8 @@ function startUnifiedEfbPosition(){
   }
   $("#positionStatusBtn")?.removeAttribute("aria-haspopup");
   $("#positionStatusBtn")?.removeAttribute("aria-controls");
+  $("#positionStatusBtn")?.setAttribute("aria-disabled","true");
+  $("#positionStatusBtn")?.setAttribute("tabindex","-1");
   if(!trustedUnifiedEfbParent(window)){clearUnifiedEfbPosition("Unified simulator parent unavailable.");return}
   clearUnifiedEfbPosition("Waiting for the current Unified aircraft position.");
   let readySent=false,acknowledged=false,attempts=0,readyTimer=null,staleTimer=null;
@@ -3662,6 +3748,7 @@ function startUnifiedEfbPosition(){
 }
 if(IS_UNIFIED_EFB_EMBED){
   startUnifiedEfbPosition();
+  startUnifiedEfbPinchBridge();
 }else{
   setBridgeTarget(bridgeTargetSource);
 }

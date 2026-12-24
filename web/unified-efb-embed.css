@@ -49,3 +49,28 @@ html.jp-unified-efb-embed body.viewer-fullscreen #chartsView #pdfStage{height:10
 html.jp-unified-efb-embed body.viewer-fullscreen #chartsView.chart-open #chartTransformLayer > .jp-margin-chart-tree{
   top:clamp(5px,.9%,14px);max-height:min(685px,91%)
 }
+
+/* Embedded EFB owns no alternate connection or chart-layout route. The
+   existing status remains visible and the standalone app is not restyled. */
+html.jp-unified-efb-embed [data-route="simulator"],
+html.jp-unified-efb-embed #simulatorView,
+html.jp-unified-efb-embed #positionSourceDialog,
+html.jp-unified-efb-embed #chartLayoutSettings label:has(input[value="carousel"]),
+html.jp-unified-efb-embed .chart-layout-standalone-note{display:none!important}
+html.jp-unified-efb-embed #positionStatusBtn{pointer-events:none;cursor:default}
+
+/* An unobtrusive safety/quality cue stays visible inside the EFB glass.
+   Expanded details contain the original experimental controls & currency. */
+#jpUnifiedChartStatus{display:none}
+html.jp-unified-efb-embed body.viewer-fullscreen:has(#chartsView.active.chart-open) #jpUnifiedChartStatus{
+  display:block;position:fixed;z-index:10001;top:11px;right:53px;max-width:min(330px,77vw);
+  font:700 10px/1.35 Arial,sans-serif;color:#e0e9ef;border-radius:6px;background:#102234e8;
+  border:1px solid #6b8190;box-shadow:0 2px 6px #0005
+}
+html.jp-unified-efb-embed #jpUnifiedChartStatus summary{padding:5px 8px;cursor:pointer;white-space:nowrap}
+html.jp-unified-efb-embed #jpUnifiedChartStatus[data-currency="expired"],
+html.jp-unified-efb-embed #jpUnifiedChartStatus[data-state="warning"]{border-color:#bd9857}
+html.jp-unified-efb-embed #jpUnifiedChartStatus .jp-unified-chart-status-details{
+  padding:0 10px 8px;font-size:11px;font-weight:400;max-height:70dvh;overflow-y:auto
+}
+html.jp-unified-efb-embed #jpUnifiedChartStatus .jp-unified-chart-status-details p{margin:8px 0}
