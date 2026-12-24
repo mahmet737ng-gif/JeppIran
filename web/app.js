@@ -1310,15 +1310,49 @@ function terminalValidityIndicator(){
     detailMarkup:heading+period+noteMarkup+expectedMarkup
   };
 }
+// Official Jeppesen Digital Terminal Charts issue schedule, 2026 (not NavData).
+// https://ww2.jeppesen.com/update-cycle-and-effective-dates-schedule/
+// Each published issue covers the scheduled 14-day release interval. No 2027
+// calendar was published at verification, so do not project one as confirmed.
+function scheduledTerminalCycle(now=Date.now()){
+  const issues=["2026-01-02","2026-01-16","2026-01-30","2026-02-13","2026-02-27","2026-03-13",
+    "2026-03-27","2026-04-10","2026-04-24","2026-05-08","2026-05-22","2026-06-05",
+    "2026-06-19","2026-07-03","2026-07-17","2026-07-31","2026-08-14","2026-08-28",
+    "2026-09-11","2026-09-25","2026-10-09","2026-10-23","2026-11-06","2026-11-20",
+    "2026-12-04","2026-12-18"];
+  if(!Number.isFinite(now))return null;
+  for(let i=issues.length-1;i>=0;i--){
+    const from=parseUtcCycleDate(issues[i]),until=i+1<issues.length?
+      parseUtcCycleDate(issues[i+1]):new Date(from.getTime()+14*86400000);
+    if(now>=from.getTime()&&now<until.getTime())
+      return {cycle:"26"+String(i+1).padStart(2,"0"),from,until};
+  }
+  return null;
+}
+function embeddedTerminalScheduleMarkup(now=Date.now()){
+  const scheduled=scheduledTerminalCycle(now);
+  const caption=scheduled?scheduled.cycle+" · "+shortTerminalCycleRange(scheduled)+" 2026":"Schedule unconfirmed";
+  return '<b class="terminal-validity-label">JEPPESEN SCHEDULE</b>'+
+    '<strong class="terminal-validity-status">'+profileEsc(caption)+'</strong>'+
+    '<button type="button" class="jp-terminal-source-info" data-terminal-source-info aria-label="Installed chart source information; not for actual navigation">Source info</button>';
+}
+function showEmbeddedTerminalSourceInfo(){
+  if(!IS_UNIFIED_EFB_EMBED)return;
+  const actual=terminalValidityIndicator(),cycle=terminalRevisionWindow(manifest);
+  const state=actual.state==="expired"?"Installed/display cycle expired":
+    actual.state==="unknown"?"Installed/display cycle unverified":"Display schedule only; source applicability must be verified";
+  const dates=cycle?"\nDisplay period: "+utcCycleDate(cycle.from)+" – "+utcCycleDate(new Date(cycle.until.getTime()-86400000)):"";
+  dialog("Chart source information",expectedTerminalCycleText(manifest)+"\n"+state+dates+
+    "\nScheduled issue does not validate any installed PDF. SIMULATOR ONLY — NOT FOR ACTUAL NAVIGATION.");
+}
 function refreshUnifiedChartStatus(){
   if(!IS_UNIFIED_EFB_EMBED)return;
   const info=$("#jpUnifiedChartStatus"),summary=$("#jpUnifiedChartStatusSummary");
   if(!info||!summary)return;
   const status=terminalValidityIndicator();
-  info.dataset.currency=status.state;
+  info.dataset.currency="schedule";info.dataset.actualCurrency=status.state;
   const validity=$("#jpUnifiedChartValidity");if(validity&&validity.innerHTML!==status.detailMarkup)validity.innerHTML=status.detailMarkup;
-  const currency=status.state==="expired"?" · EXPIRED":status.state==="unknown"?" · DATES?":"";
-  const next="SIM ONLY · "+(info.dataset.position||"POS OFF")+currency;
+  const next="SIM ONLY · "+(info.dataset.position||"POS OFF");
   if(summary.textContent!==next)summary.textContent=next;
 }
 function updateTerminalValidityDisplay(){
@@ -1327,6 +1361,11 @@ function updateTerminalValidityDisplay(){
   for(const id of ["homeTerminalValidity","profileTerminalValidity"]){
     const el=document.getElementById(id);
     if(!el)continue;
+    if(IS_UNIFIED_EFB_EMBED){
+      el.dataset.state="schedule";el.dataset.actualState=status.state;
+      const content=embeddedTerminalScheduleMarkup();if(el.innerHTML!==content)el.innerHTML=content;
+      continue;
+    }
     if(el.dataset.state!==status.state)el.dataset.state=status.state;
     const content=id==="profileTerminalValidity"?status.profileMarkup:status.markup;
     if(el.innerHTML!==content)el.innerHTML=content;
@@ -3790,9 +3829,13 @@ function startUnifiedEfbPosition(){
 }
 if(IS_UNIFIED_EFB_EMBED){
   // Critical embed controls are hidden directly as well as by versioned CSS.
-  const embeddedHidden=[...document.querySelectorAll('[data-route="simulator"],#simulatorView,#positionSourceDialog,.chart-layout-standalone-note'),
+  const embeddedHidden=[...document.querySelectorAll('[data-route="simulator"],#simulatorView,#positionSourceDialog,.chart-layout-standalone-note,.cycle-pill'),
     document.querySelector('#chartLayoutSettings input[value="carousel"]')?.closest("label")].filter(Boolean);
   for(const el of embeddedHidden){el.hidden=true;el.style.setProperty("display","none","important");}
+  document.addEventListener("click",event=>{
+    const info=event.target?.closest?.("[data-terminal-source-info]");
+    if(info){event.preventDefault();showEmbeddedTerminalSourceInfo();}
+  });
   startUnifiedEfbPosition();
   startUnifiedEfbPinchBridge();
 }else{

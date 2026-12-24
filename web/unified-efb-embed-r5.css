@@ -1,0 +1,99 @@
+/* Unified EFB iframe only. Standalone JeppIran and PDF/marker/CDATA locks
+   are unchanged. The iframe viewport is the bezel's own glass. */
+html.jp-unified-efb-embed,html.jp-unified-efb-embed body{
+  margin:0!important;padding:0!important;min-height:100%;width:100%;max-width:100%;
+}
+html.jp-unified-efb-embed #app{margin:0!important;padding:0!important;min-height:100dvh}
+html.jp-unified-efb-embed #chartsView.charts-layout.active{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+  grid-template-rows:minmax(0,1fr)!important;height:100dvh!important;
+  min-height:0!important;overflow:hidden!important
+}
+html.jp-unified-efb-embed #chartsView .viewer-pane{
+  grid-column:1!important;grid-row:1!important;min-width:0!important;min-height:0!important;
+  display:flex!important;flex-direction:column!important;overflow:hidden!important;height:100%!important
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .airport-pane{
+  display:flex!important;position:fixed!important;z-index:10018;inset:0 auto 0 0;
+  width:min(340px,88vw)!important;height:100dvh!important;max-height:100dvh!important;
+  visibility:hidden!important;transform:translateX(-105%)!important;
+  overflow:hidden!important;transition:transform .17s ease,visibility .17s;box-shadow:7px 0 26px rgba(0,0,0,.4)
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open).jp-airport-picker-open .airport-pane{
+  visibility:visible!important;transform:translateX(0)!important
+}
+html.jp-unified-efb-embed #chartsView .airport-pane .airport-list{
+  flex:1;min-height:0;overflow-y:auto!important
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .jp-airport-picker-toggle{
+  display:flex!important;flex:0 0 42px!important;align-items:center;
+  gap:9px;padding:8px 15px;border:0;border-bottom:1px solid #205077;
+  position:relative!important;z-index:30!important;isolation:isolate;
+  background:#061d34;color:#cfe9fa;font-weight:750;text-align:left;cursor:pointer
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .jp-airport-picker-close{
+  display:grid;place-items:center;margin-left:auto;width:42px;height:42px;min-width:42px;
+  border:1px solid #205879;border-radius:9px;background:#0b304d;color:#e3f4ff
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .airport-profile{
+  flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;
+  overflow-y:auto!important;position:relative!important;isolation:isolate
+}
+html.jp-unified-efb-embed #chartsView.chart-open #fullscreenBtn{display:inline-flex!important}
+html.jp-unified-efb-embed #aircraftFollowBtn{display:none!important}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView.charts-layout.active,
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView .viewer-pane{
+  height:100dvh!important;min-height:0!important
+}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView #pdfStage{height:100dvh!important}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView.chart-open #chartTransformLayer > .jp-margin-chart-tree{
+  top:clamp(5px,.9%,14px);max-height:min(685px,91%)
+}
+
+/* Embedded EFB owns no alternate connection or chart-layout route. The
+   existing status remains visible and the standalone app is not restyled. */
+html.jp-unified-efb-embed [data-route="simulator"],
+html.jp-unified-efb-embed #simulatorView,
+html.jp-unified-efb-embed #positionSourceDialog,
+html.jp-unified-efb-embed #chartLayoutSettings label:has(input[value="carousel"]),
+html.jp-unified-efb-embed .chart-layout-standalone-note{display:none!important}
+html.jp-unified-efb-embed #positionStatusBtn{pointer-events:none;cursor:default}
+
+/* An unobtrusive safety/quality cue stays visible inside the EFB glass.
+   Expanded details contain the original experimental controls & currency. */
+#jpUnifiedChartStatus{display:none}
+html.jp-unified-efb-embed body.viewer-fullscreen:has(#chartsView.active.chart-open) #jpUnifiedChartStatus{
+  display:block;position:fixed;z-index:10001;top:11px;right:53px;max-width:min(330px,77vw);
+  font:700 10px/1.35 Arial,sans-serif;color:#e0e9ef;border-radius:6px;background:#102234e8;
+  border:1px solid #6b8190;box-shadow:0 2px 6px #0005
+}
+html.jp-unified-efb-embed #jpUnifiedChartStatus summary{padding:5px 8px;cursor:pointer;white-space:nowrap}
+html.jp-unified-efb-embed #jpUnifiedChartStatus[data-currency="expired"],
+html.jp-unified-efb-embed #jpUnifiedChartStatus[data-state="warning"]{border-color:#bd9857}
+html.jp-unified-efb-embed #jpUnifiedChartStatus .jp-unified-chart-status-details{
+  padding:0 10px 8px;font-size:11px;font-weight:400;max-height:70dvh;overflow-y:auto
+}
+html.jp-unified-efb-embed #jpUnifiedChartStatus .jp-unified-chart-status-details p{margin:8px 0}
+
+/* Expected schedule and installed PDF source are deliberately distinct. */
+.jp-expected-terminal-cycle{display:block;font-size:.85em;line-height:1.35;white-space:normal}
+
+/* Schedule card is neutral and independent of installed chart status. The
+   source information is available on demand, never a repeated banner. */
+html.jp-unified-efb-embed .cycle-pill{display:none!important}
+html.jp-unified-efb-embed .terminal-validity[data-state="schedule"]{
+  color:#d5e8f4;border-color:#58758b;
+}
+html.jp-unified-efb-embed .jp-terminal-source-info{
+  border:0;background:transparent;color:inherit;text-decoration:underline;
+  font:500 10px/1.2 Arial,sans-serif;cursor:pointer;padding:2px 0;min-height:0;
+}
+
+/* On-demand source details stay inside the fixed iPad glass, even if the
+   preceding airport profile scrolled within the iframe. */
+html.jp-unified-efb-embed #messageDialog[open]{
+  position:fixed!important;inset:0!important;margin:auto!important;
+  width:min(440px,92vw)!important;max-width:92vw!important;
+  max-height:calc(100dvh - 24px)!important;overflow:auto!important;box-sizing:border-box;
+}
+html.jp-unified-efb-embed #messageDialog #dialogText{white-space:pre-line;overflow-wrap:anywhere}
