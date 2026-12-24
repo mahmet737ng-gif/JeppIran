@@ -74,19 +74,19 @@ test('embedded UI changes do not replace the chart, marker or native standalone 
  assert.match(productionFunction('updateAircraftMarker'),/marker\.innerHTML=aircraftMarkerMarkup\(\)/);
  const tree=read('web/chart-margin-tree.js');
  assert.match(tree,/open=!unifiedEmbed/);assert.match(tree,/jeppiran-chart-selected.*open=false/);
- const css=read('web/unified-efb-embed.css');
+ const css=read('web/unified-efb-embed-r3.css');
  assert.match(css,/jp-unified-efb-embed.*\.airport-pane/);
  assert.match(css,/jp-airport-picker-open.*\.airport-pane/);
  assert.match(css,/jp-unified-efb-embed #chartsView\.chart-open #fullscreenBtn/);
  const html=read('web/index.html'),sw=read('web/service-worker.js');
- for(const name of ['app.js','chart-margin-tree.js','unified-efb-embed.css']){
+ for(const name of ['app.js','chart-margin-tree.js','unified-efb-embed-r3.css']){
    const q=html.match(new RegExp('\\./'+name.replace('.','\\.')+'\\?v=[^"\\s]+'))?.[0];
    assert.ok(q&&sw.includes(q),name+' cached with exact same revision');
  }
 });
 
 test('Classic EFB ignores standalone carousel preferences and the embedded simulator controls are hidden',()=>{
- const html=read('web/index.html'),css=read('web/unified-efb-embed.css');
+ const html=read('web/index.html'),css=read('web/unified-efb-embed-r3.css');
  const body=html.slice(html.indexOf('<script id="charts-layout-preference-classic-default-r3">'),html.indexOf('</script>',html.indexOf('<script id="charts-layout-preference-classic-default-r3">'))).replace(/^<script[^>]+>/,'');
  function setting(embed){
   let stored='carousel',writes=0,assigned=0;
@@ -133,4 +133,34 @@ test('only two-finger gestures outside an active chart are forwarded to trusted 
  chart=false;fire('touchstart',[t(1,10,20),t(2,30,20)]);chart=true;
  assert.ok(!fire('touchmove',[t(1,10,20),t(2,30,20)]).prevented);assert.equal(posted[4].msg.kind,'pinch-end');
  parent.location.pathname='/OtherProject/';chart=false;fire('touchstart',[t(1,10,20),t(2,30,20)]);assert.equal(posted.length,5);
+});
+
+test('current expected terminal cycle is schedule only: actual older source or invalid date cannot become current',()=>{
+ const functions=['terminalDisplayCycle','terminalDisplayVersion','shortTerminalCycleRange','terminalRevisionWindow','parseUtcCycleDate','utcCycleDate','expectedTerminalCycleStatus','expectedTerminalCycleMarkup','terminalValidityIndicator'];
+ class Clock extends Date{static now(){return Date.UTC(2026,11,24)}}
+ const actual={version:'V2621',cycle:'2621',source:'Iran2621.pdf',source_sha256:'a'.repeat(64),display_cycle:'2623',display_effective_from:'2026-11-05',display_effective_to:'2026-11-19'};
+ const ctx={Date:Clock,Intl,manifest:actual,VERSION:'V2621',profileEsc:String};
+ vm.createContext(ctx);vm.runInContext(functions.map(productionFunction).join('\n'),ctx);
+ let st=ctx.expectedTerminalCycleStatus(actual,Date.UTC(2026,11,18));assert.equal(st.active,true);assert.equal(st.installed,'2621');assert.equal(st.sourceMatches,false);
+ assert.equal(ctx.expectedTerminalCycleStatus(actual,Date.UTC(2026,11,17,23,59)).active,false);
+ assert.equal(ctx.expectedTerminalCycleStatus(actual,Date.UTC(2027,0,1)).active,false);
+ assert.equal(ctx.terminalValidityIndicator().state,'expired');
+ assert.match(ctx.terminalValidityIndicator().markup,/Expected 2626.*18–31 Dec 2026.*Installed PDF V2621.*display V2623.*not verified/);
+ // Changing just the display cycle/dates is not a data publication.
+ ctx.manifest={...actual,display_cycle:'2626',display_effective_from:'2026-12-18',display_effective_to:'2026-12-31'};
+ assert.equal(ctx.terminalValidityIndicator().state,'expired');
+ ctx.manifest={...actual,version:'V2626',cycle:'2626',display_cycle:'2626',display_effective_from:'invalid',display_effective_to:'2026-12-31'};
+ assert.equal(ctx.expectedTerminalCycleStatus(ctx.manifest).sourceMatches,false);assert.equal(ctx.terminalValidityIndicator().state,'unknown');
+ ctx.manifest={version:'V2626',cycle:'2626',display_effective_from:'2026-12-18',display_effective_to:'2026-12-31'};
+ assert.equal(ctx.terminalValidityIndicator().state,'unknown',"Dates alone cannot establish source availability");
+});
+test('new embed stylesheet has unique path and exact cache fetch instead of stale query-insensitive snapshot',()=>{
+ const html=read('web/index.html'),sw=read('web/service-worker.js');
+ assert.match(html,/unified-efb-embed-r3\.css\?v=2623-unified-efb-r3/);
+ assert.match(sw,/unified-efb-embed-r3\.css\?v=2623-unified-efb-r3/);
+ const block=sw.slice(sw.indexOf('if(url.pathname.endsWith("/unified-efb-embed-r3.css"))'),sw.indexOf('// New NOTAM UI'));
+ assert.match(block,/fetch\(event\.request,\{cache:"no-store"\}\)/);
+ assert.match(block,/cache\.match\(event\.request\)/);
+ assert.doesNotMatch(block,/ignoreSearch|localFallback|caches\.delete/);
+ assert.ok(fs.existsSync(path.join(root,'web/unified-efb-embed.css')),"old stylesheet remains available for previous client");
 });
