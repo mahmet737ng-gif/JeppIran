@@ -1,0 +1,49 @@
+/* Unified EFB iframe only. Standalone JeppIran and PDF/marker/CDATA locks
+   are unchanged. The iframe viewport is the bezel's own glass. */
+html.jp-unified-efb-embed,html.jp-unified-efb-embed body{
+  margin:0!important;padding:0!important;min-height:100%;width:100%;max-width:100%;
+}
+html.jp-unified-efb-embed #app{margin:0!important;padding:0!important;min-height:100dvh}
+html.jp-unified-efb-embed #chartsView.charts-layout.active{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+  grid-template-rows:minmax(0,1fr)!important;height:100dvh!important;
+  min-height:0!important;overflow:hidden!important
+}
+html.jp-unified-efb-embed #chartsView .viewer-pane{
+  grid-column:1!important;grid-row:1!important;min-width:0!important;min-height:0!important
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .airport-pane{
+  display:flex!important;position:fixed!important;z-index:10018;inset:0 auto 0 0;
+  width:min(340px,88vw)!important;height:100dvh!important;max-height:100dvh!important;
+  visibility:hidden!important;transform:translateX(-105%)!important;
+  overflow:hidden!important;transition:transform .17s ease,visibility .17s;box-shadow:7px 0 26px rgba(0,0,0,.4)
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open).jp-airport-picker-open .airport-pane{
+  visibility:visible!important;transform:translateX(0)!important
+}
+html.jp-unified-efb-embed #chartsView .airport-pane .airport-list{
+  flex:1;min-height:0;overflow-y:auto!important
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .jp-airport-picker-toggle{
+  display:flex!important;flex:0 0 42px!important;align-items:center;
+  gap:9px;padding:8px 15px;border:0;border-bottom:1px solid #205077;
+  background:#061d34;color:#cfe9fa;font-weight:750;text-align:left;cursor:pointer
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .jp-airport-picker-close{
+  display:grid;place-items:center;margin-left:auto;width:42px;height:42px;min-width:42px;
+  border:1px solid #205879;border-radius:9px;background:#0b304d;color:#e3f4ff
+}
+html.jp-unified-efb-embed #chartsView:not(.chart-open) .airport-profile{
+  flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;
+  overflow-y:auto!important
+}
+html.jp-unified-efb-embed #chartsView.chart-open #fullscreenBtn{display:inline-flex!important}
+html.jp-unified-efb-embed #aircraftFollowBtn{display:none!important}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView.charts-layout.active,
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView .viewer-pane{
+  height:100dvh!important;min-height:0!important
+}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView #pdfStage{height:100dvh!important}
+html.jp-unified-efb-embed body.viewer-fullscreen #chartsView.chart-open #chartTransformLayer > .jp-margin-chart-tree{
+  top:clamp(5px,.9%,14px);max-height:min(685px,91%)
+}
