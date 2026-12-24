@@ -17,12 +17,12 @@ function bridgeContext(opts={}){
  Object.assign(win,opts);
  const get=id=>{if(!els.has(id))els.set(id,{textContent:'',disabled:false,removeAttribute(){},setAttribute(){}});return els.get(id)};
  const ctx={window:win,UNIFIED_EFB_ORIGIN:origin,IS_UNIFIED_EFB_EMBED:true,URLSearchParams,Date,
-  document:{getElementById:get},$:s=>get(s.replace(/^#/,'').trim()),activePositionSource:'unified',lastPosition:null,
+  document:{getElementById:get},$:s=>get(s.replace(/^#/,'').trim()),activePositionSource:'unified',lastPosition:null,embeddedAirportContext:null,applyEmbeddedAirportContext(){ctx.appliedAirport=ctx.embeddedAirportContext},
   clearPositionUi(message){ctx.lastPosition=null;get('simStatus').textContent=message},setPositionStatus(){},
   updatePositionUi(p,source){ctx.lastPosition=p;ctx.activePositionSource=source},
   setTimeout(fn,ms){const id=++seq;timeouts.set(id,{fn,ms});return id},clearTimeout:id=>timeouts.delete(id)};
  vm.createContext(ctx);
- vm.runInContext(['trustedUnifiedEfbParent','readUnifiedEfbPosition','clearUnifiedEfbPosition','startUnifiedEfbPosition'].map(productionFunction).join('\n'),ctx);
+ vm.runInContext(['trustedUnifiedEfbParent','readUnifiedEfbPosition','readUnifiedEfbAirport','clearUnifiedEfbPosition','startUnifiedEfbPosition'].map(productionFunction).join('\n'),ctx);
  return {ctx,win,parent,posts,els,timeouts,listeners,event:(data,extra={})=>({source:parent,origin,data,...extra})};
 }
 const valid={type:'JEPPIRAN_SIM_POSITION',version:1,valid:true,position:{lat:35.689,lon:51.314,headingDeg:289,trackDeg:292}};
@@ -187,4 +187,30 @@ test('embedded schedule uses official 2026 dates, independent of installed files
  assert.match(productionFunction('showEmbeddedTerminalSourceInfo'),/Installed\/display cycle expired/);
  assert.match(productionFunction('refreshUnifiedChartStatus'),/SIM ONLY/);
  assert.doesNotMatch(productionFunction('refreshUnifiedChartStatus'),/EXPIRED/);
+});
+
+test('airport context authenticates exact ready parent and ignores ordinary position, stale generation and extra fields',()=>{
+ const f=bridgeContext();const a={type:'JEPPIRAN_SIM_AIRPORT',version:1,icao:'OIMM',generation:0};f.ctx.startUnifiedEfbPosition();
+ f.listeners.message(f.event(a));assert.equal(f.ctx.appliedAirport,undefined);
+ f.listeners.message(f.event(valid));f.listeners.message(f.event(a,{source:{}}));assert.equal(f.ctx.appliedAirport,undefined);
+ for(const bad of [{...a,icao:'oimm'},{...a,generation:-1},{...a,generation:1.2},{...a,extra:1}]){
+  f.listeners.message(f.event(bad));assert.equal(f.ctx.appliedAirport,undefined);
+ }
+ f.listeners.message(f.event(a));assert.equal(f.ctx.appliedAirport.icao,'OIMM');
+ f.listeners.message(f.event({...a,icao:'OIII'}));assert.equal(f.ctx.appliedAirport.icao,'OIMM');
+ f.listeners.message(f.event({...a,icao:'OIII',generation:1}));assert.equal(f.ctx.appliedAirport.icao,'OIII');
+ f.listeners.message(f.event(a));assert.equal(f.ctx.appliedAirport.icao,'OIII');
+});
+test('auto airport selection waits for authentic chart index, never creates a fake default or overwrites manual/current chart',()=>{
+ const calls=[],els=new Map(),get=s=>{if(!els.has(s))els.set(s,{innerHTML:'',classList:{contains:()=>false,add(){}}});return els.get(s);};
+ const ctx={IS_UNIFIED_EFB_EMBED:true,charts:[],embeddedAirportContext:{icao:'OIMM',generation:0},
+  embeddedAirportAppliedGeneration:null,embeddedAirportManual:false,selectedChart:null,selectedAirport:'',
+  embeddedAirportListPending:false,displayAirportCode:c=>c.airport,selectAirport:(icao,opt)=>calls.push([icao,opt.fromUnified]),
+  document:{querySelector:()=>null},$:get,showEmbeddedInitialAirportList(){}};
+ vm.createContext(ctx);vm.runInContext(productionFunction('applyEmbeddedAirportContext'),ctx);ctx.applyEmbeddedAirportContext();assert.equal(calls.length,0);
+ ctx.charts=[{airport:'OIMM'},{airport:'OIII'}];ctx.applyEmbeddedAirportContext();assert.deepEqual(calls,[['OIMM',true]]);
+ ctx.applyEmbeddedAirportContext();assert.equal(calls.length,1);ctx.embeddedAirportContext={icao:'OIII',generation:1};ctx.selectedChart={page:1};ctx.applyEmbeddedAirportContext();assert.equal(calls.length,1);
+ ctx.selectedChart=null;ctx.embeddedAirportManual=true;ctx.applyEmbeddedAirportContext();assert.equal(calls.length,1);
+ ctx.embeddedAirportManual=false;ctx.applyEmbeddedAirportContext();assert.equal(calls.length,2);
+ ctx.embeddedAirportContext={icao:'ZZZZ',generation:2};ctx.applyEmbeddedAirportContext();assert.equal(calls.length,2);assert.match(get('#airportProfile').innerHTML,/ZZZZ.*No charts/);
 });

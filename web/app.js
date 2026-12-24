@@ -624,6 +624,14 @@ function trustedUnifiedEfbParent(win=window){
       /^\/b737-classic-simulator\/panel-mosaic-lab\/(?:cockpit|unified)\/(?:index\.html)?$/.test(win.parent.location.pathname);
   }catch(_){return false}
 }
+function readUnifiedEfbAirport(event,win=window){
+  if(!trustedUnifiedEfbParent(win)||event.source!==win.parent||event.origin!==UNIFIED_EFB_ORIGIN)return null;
+  const m=event.data;
+  if(!m||typeof m!=="object"||Array.isArray(m)||m.type!=="JEPPIRAN_SIM_AIRPORT"||m.version!==1||
+     !Object.keys(m).every(k=>["type","version","icao","generation"].includes(k))||
+     typeof m.icao!=="string"||!/^[A-Z]{4}$/.test(m.icao)||!Number.isSafeInteger(m.generation)||m.generation<0)return null;
+  return {icao:m.icao,generation:m.generation};
+}
 function readUnifiedEfbPosition(event,win=window){
   if(!trustedUnifiedEfbParent(win)||event.source!==win.parent||event.origin!==UNIFIED_EFB_ORIGIN)return null;
   const m=event.data;
@@ -732,6 +740,31 @@ function signalPreviewClassicReady(){
 }
 
 let airportTreeExpanded=false;
+let embeddedAirportContext=null,embeddedAirportAppliedGeneration=null,embeddedAirportManual=false,embeddedAirportListPending=false;
+function applyEmbeddedAirportContext(){
+  if(!IS_UNIFIED_EFB_EMBED||!charts.length||!embeddedAirportContext||embeddedAirportManual||selectedChart)return;
+  const {icao,generation}=embeddedAirportContext;
+  if(embeddedAirportAppliedGeneration!==null&&generation<=embeddedAirportAppliedGeneration)return;
+  embeddedAirportAppliedGeneration=generation;
+  if(!charts.some(c=>displayAirportCode(c)===icao)){
+    if(!selectedAirport)$("#airportProfile").innerHTML='<div class="profile-no-selection"><h2>'+icao+'</h2><p>No charts in the installed chart index.</p></div>';
+    return;
+  }
+  selectAirport(icao,{fromUnified:true});
+  embeddedAirportListPending=true;
+  const tile=document.querySelector('#homeView [data-route="charts"] small');
+  if(tile)tile.textContent=icao+" · Airport charts";
+  showEmbeddedInitialAirportList();
+}
+function showEmbeddedInitialAirportList(){
+  if(!IS_UNIFIED_EFB_EMBED||!embeddedAirportListPending||!$("#chartsView")?.classList.contains("active")||selectedChart)return;
+  embeddedAirportListPending=false;
+  $("#chartsView").classList.add("jp-airport-picker-open");
+  $("#airportPickerBtn").setAttribute("aria-expanded","true");
+  const branch=Array.from(document.querySelectorAll("#airportList .airport-branch.selected"))[0];
+  branch?.scrollIntoView?.({block:"nearest"});
+}
+
 // Fit PDF pages to the available viewer width by default; manual zoom stays 50%-400%.
 // No changes to georeference, PDF source, CDFA geometry or chart gestures.
 const DEFAULT_CHART_ZOOM=1;
@@ -774,6 +807,7 @@ function renderRoute(name){
   const el=$("#"+name+"View")||$("#homeView"); el.classList.add("active");
   const homeButton=$("#jpHomeBtn");
   if(homeButton)homeButton.hidden=el.id==="homeView"||el.id==="chartsView";
+  if(name==="charts"&&!selectedChart)showEmbeddedInitialAirportList();
   if(name==="charts"&&selectedChart){
     if(IS_UNIFIED_EFB_EMBED)void enterViewerFullscreen();
     showChartMetar(true,true);
@@ -938,7 +972,10 @@ async function loadData(){
     manifest=m; charts=records;
     signalPreviewClassicReady();
     renderAirports();
-    if(!selectedAirport && charts.some(c=>c.airport==="OIII"))selectAirport("OIII");
+    if(IS_UNIFIED_EFB_EMBED){
+      applyEmbeddedAirportContext();
+      if(!selectedAirport&&!embeddedAirportContext)root.innerHTML='<div class="profile-no-selection"><h2>Select an airport</h2><p>Waiting for the current Unified aircraft airport.</p></div>';
+    }else if(!selectedAirport && charts.some(c=>c.airport==="OIII"))selectAirport("OIII");
     else if(!selectedAirport)selectAirport(charts[0].airport);
     else if(!selectedChart)renderAirportProfile(selectedAirport);
     if($("#homeCycle"))$("#homeCycle").textContent=terminalDisplayVersion(m);
@@ -1465,7 +1502,8 @@ function renderAirports(filter=""){
   requestAnimationFrame(()=>{list.scrollTop=oldScroll});
 }
 $("#airportSearch").addEventListener("input",e=>renderAirports(e.target.value));
-function selectAirport(icao){
+function selectAirport(icao,{fromUnified=false}={}){
+  if(IS_UNIFIED_EFB_EMBED&&!fromUnified){embeddedAirportManual=true;embeddedAirportListPending=false;}
   cancelChartDetail();chartDetail.page=null;
   selectedAirport=icao;selectedChart=null;airportTreeExpanded=true;profileTab="Overview";
   if(!IS_UNIFIED_EFB_EMBED||!$("#chartsView").classList.contains("jp-airport-picker-open"))closeAirportPicker();
@@ -3810,6 +3848,15 @@ function startUnifiedEfbPosition(){
   }
   window.addEventListener("message",event=>{
     if(!readySent)return;
+    const airport=readUnifiedEfbAirport(event,window);
+    if(airport){
+      // Require the existing ownship handshake to have established this exact
+      // trusted parent. An ordinary position report cannot alter chart selection.
+      if(acknowledged&&(!embeddedAirportContext||airport.generation>embeddedAirportContext.generation)){
+        embeddedAirportContext=airport;applyEmbeddedAirportContext();
+      }
+      return;
+    }
     const message=readUnifiedEfbPosition(event,window);
     if(!message)return;
     acknowledged=true;clearTimeout(readyTimer);clearTimeout(staleTimer);
