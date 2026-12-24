@@ -136,7 +136,7 @@ test('only two-finger gestures outside an active chart are forwarded to trusted 
 });
 
 test('current expected terminal cycle is schedule only: actual older source or invalid date cannot become current',()=>{
- const functions=['terminalDisplayCycle','terminalDisplayVersion','shortTerminalCycleRange','terminalRevisionWindow','parseUtcCycleDate','utcCycleDate','expectedTerminalCycleStatus','expectedTerminalCycleMarkup','terminalValidityIndicator'];
+ const functions=['terminalDisplayCycle','terminalDisplayVersion','shortTerminalCycleRange','terminalRevisionWindow','parseUtcCycleDate','utcCycleDate','expectedTerminalCycleStatus','expectedTerminalCycleText','expectedTerminalCycleMarkup','expectedTerminalCycleCompactMarkup','terminalValidityIndicator'];
  class Clock extends Date{static now(){return Date.UTC(2026,11,24)}}
  const actual={version:'V2621',cycle:'2621',source:'Iran2621.pdf',source_sha256:'a'.repeat(64),display_cycle:'2623',display_effective_from:'2026-11-05',display_effective_to:'2026-11-19'};
  const ctx={Date:Clock,Intl,manifest:actual,VERSION:'V2621',profileEsc:String};
@@ -146,6 +146,8 @@ test('current expected terminal cycle is schedule only: actual older source or i
  assert.equal(ctx.expectedTerminalCycleStatus(actual,Date.UTC(2027,0,1)).active,false);
  assert.equal(ctx.terminalValidityIndicator().state,'expired');
  assert.match(ctx.terminalValidityIndicator().markup,/Expected 2626.*18–31 Dec 2026.*Installed PDF V2621.*display V2623.*not verified/);
+ assert.match(ctx.terminalValidityIndicator().profileMarkup,/title="Expected 2626.*18–31 Dec 2026.*Installed PDF V2621.*display V2623.*not verified"[^>]*>Expected 2626 • source V2621<\/small>/);
+ assert.match(ctx.terminalValidityIndicator().detailMarkup,/Expected 2626.*18–31 Dec 2026.*Installed PDF V2621.*display V2623.*not verified/);
  // Changing just the display cycle/dates is not a data publication.
  ctx.manifest={...actual,display_cycle:'2626',display_effective_from:'2026-12-18',display_effective_to:'2026-12-31'};
  assert.equal(ctx.terminalValidityIndicator().state,'expired');
