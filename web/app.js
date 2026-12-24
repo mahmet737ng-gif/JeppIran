@@ -1256,23 +1256,33 @@ function expectedTerminalCycleStatus(source,now=Date.now()){
   if(active&&!sourceMatches)override=installed&&Number(installed)<Number(expected)?"expired":"unknown";
   return {expected,installed,display,active,sourceMatches,override};
 }
-function expectedTerminalCycleMarkup(source){
+function expectedTerminalCycleText(source){
   const c=expectedTerminalCycleStatus(source);
   const expected="Expected 2626 · 18–31 Dec 2026";
   const installed="Installed PDF "+(c.installed?"V"+c.installed:"unverified");
   const display=c.display&&c.display!==c.installed?" · display V"+c.display:"";
   const note=c.sourceMatches?" · source metadata matches schedule; verify individual charts":" · 2626 package not verified";
-  return '<small class="terminal-validity-note jp-expected-terminal-cycle">'+profileEsc(expected+" · "+installed+display+note)+'</small>';
+  return expected+" · "+installed+display+note;
+}
+function expectedTerminalCycleMarkup(source){
+  return '<small class="terminal-validity-note jp-expected-terminal-cycle">'+profileEsc(expectedTerminalCycleText(source))+'</small>';
+}
+function expectedTerminalCycleCompactMarkup(source){
+  const c=expectedTerminalCycleStatus(source),full=profileEsc(expectedTerminalCycleText(source));
+  // One line replaces the old note in the owner-approved fixed-size profile ribbon.
+  return '<small class="terminal-validity-note jp-expected-terminal-cycle" title="'+full+'" aria-label="'+full+'">'+
+    profileEsc('Expected 2626 • source '+(c.installed?'V'+c.installed:'?'))+'</small>';
 }
 function terminalValidityIndicator(){
-  const expectedMarkup=expectedTerminalCycleMarkup(manifest);
+  const expectedMarkup=expectedTerminalCycleMarkup(manifest),compactMarkup=expectedTerminalCycleCompactMarkup(manifest);
   const cycle=terminalRevisionWindow(manifest);
   if(!cycle){
     const heading='<b class="terminal-validity-label">TERMINAL CHARTS</b>'+
       '<strong class="terminal-validity-status">DATES UNAVAILABLE</strong>';
     const note='<small class="terminal-validity-note">Verify the installed chart cycle</small>';
+    const period='<div class="terminal-validity-dates"><span class="terminal-date-start">VALID FROM <b>UNAVAILABLE</b></span><span class="terminal-date-end">VALID TO <b>UNAVAILABLE</b></span></div>';
     return {state:"unknown",markup:heading+note+expectedMarkup,
-      profileMarkup:heading+'<div class="terminal-validity-dates"><span class="terminal-date-start">VALID FROM <b>UNAVAILABLE</b></span><span class="terminal-date-end">VALID TO <b>UNAVAILABLE</b></span></div>'+note+expectedMarkup};
+      profileMarkup:heading+period+compactMarkup,detailMarkup:heading+period+note+expectedMarkup};
   }
   const now=Date.now();
   const expired=now>=cycle.until.getTime();
@@ -1296,7 +1306,8 @@ function terminalValidityIndicator(){
   return {
     state,
     markup:heading+noteMarkup+expectedMarkup,
-    profileMarkup:heading+period+noteMarkup+expectedMarkup
+    profileMarkup:heading+period+compactMarkup,
+    detailMarkup:heading+period+noteMarkup+expectedMarkup
   };
 }
 function refreshUnifiedChartStatus(){
@@ -1305,7 +1316,7 @@ function refreshUnifiedChartStatus(){
   if(!info||!summary)return;
   const status=terminalValidityIndicator();
   info.dataset.currency=status.state;
-  const validity=$("#jpUnifiedChartValidity");if(validity&&validity.innerHTML!==status.profileMarkup)validity.innerHTML=status.profileMarkup;
+  const validity=$("#jpUnifiedChartValidity");if(validity&&validity.innerHTML!==status.detailMarkup)validity.innerHTML=status.detailMarkup;
   const currency=status.state==="expired"?" · EXPIRED":status.state==="unknown"?" · DATES?":"";
   const next="SIM ONLY · "+(info.dataset.position||"POS OFF")+currency;
   if(summary.textContent!==next)summary.textContent=next;
