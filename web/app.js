@@ -1877,7 +1877,6 @@ function refreshPositionStatus(){
   const source=activePositionSource==="gps"?"DEVICE GPS":
     activePositionSource==="fsx"?"FSX":
     activePositionSource==="xplane"?"X-PLANE":activePositionSource==="unified"?"UNIFIED SIMULATOR":"SIMULATOR";
-  const liveLabel=activePositionSource==="unified"?"SIM LIVE":"POS LIVE";
   const from="Source: "+source+". "+(activePositionSource==="unified"?"SIMULATOR ONLY — NOT FOR ACTUAL NAVIGATION. ":"");
   if(!activePositionSource){
     setPositionStatus("off","POS OFF","No position source selected.");
@@ -1889,7 +1888,8 @@ function refreshPositionStatus(){
   }
   const model=selectedChart&&georefByPage.get(Number(selectedChart.page));
   if(!selectedChart){
-    setPositionStatus("live",liveLabel,from+"Position is live. Open a chart to display the aircraft.");
+    if(activePositionSource==="unified")setPositionStatus("live","SIM LIVE",from+"Position is live. Open a chart to display the aircraft.");
+    else setPositionStatus("live","POS LIVE",from+"Position is live. Open a chart to display the aircraft.");
     return;
   }
   if(!model){
@@ -1908,7 +1908,8 @@ function refreshPositionStatus(){
       from+"PDF printed-grid regional model for simulator QA only; independent positioning validation pending.");
     return;
   }
-  setPositionStatus("live",liveLabel+acc,from+"Position is live and inside this chart.");
+  if(activePositionSource==="unified")setPositionStatus("live","SIM LIVE"+acc,from+"Position is live and inside this chart.");
+  else setPositionStatus("live","POS LIVE"+acc,from+"Position is live and inside this chart.");
 }
 // Center aircraft at 150% and follow it as live simulator/GPS positions change.
 // Transform origin is 50% 0, while the PDF canvas sits centered horizontally in the stage.
@@ -3278,7 +3279,7 @@ function updatePositionUi(p,source){
     const btn=$("#connectFsxBtn");if(btn){btn.disabled=false;btn.textContent="SIMULATOR CONNECTED"}
   }
   const badge=$("#viewerPositionBadge");
-  if(badge){badge.textContent=source==="unified"?"SIM LIVE":"POS LIVE";badge.classList.add("live")}
+  if(badge){if(source==="unified")badge.textContent="SIM LIVE";else badge.textContent="POS LIVE";badge.classList.add("live")}
   document.querySelectorAll(".source-card").forEach(x=>x.classList.remove("active"));
   if(source==="gps") $("#useGpsBtn").classList.add("active");
   if(source==="xplane") $("#useXpBtn").classList.add("active");
