@@ -90,6 +90,9 @@ jobs:
       - name: Enforce owner-locked aircraft marker and constant screen size
         run: node --test tests/aircraft-marker-locked.test.cjs
 
+      - name: Verify Unified EFB simulated-only ownship and embedded UI
+        run: node --test tests/unified-efb-ownship.test.cjs
+
       - name: Verify aircraft marker size in Chrome before publishing
         run: |
           npm install --prefix "$RUNNER_TEMP/jeppiran-browser-qa" --no-audit --no-fund --package-lock=false playwright@1.58.2
