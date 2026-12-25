@@ -118,7 +118,7 @@ test("airport profile renders inclusive terminal cycle validity dates, Home rema
   assert.match(updated.terminalValidityIndicator().profileMarkup,/VALID FROM <b>05 Nov 2026<\/b>[\s\S]*VALID TO <b>19 Nov 2026<\/b>/);
   const unknown=build("2027-02-01T00:00:00Z",{version:"V2704",cycle:"2704"});
   assert.match(unknown.terminalValidityIndicator().profileMarkup,/VALID FROM <b>UNAVAILABLE<\/b>[\s\S]*VALID TO <b>UNAVAILABLE<\/b>/);
-  assert.match(app,/id==="profileTerminalValidity"\?status\.profileMarkup:status\.markup/);
+  assert.match(app,/const content=embeddedTerminalScheduleMarkup\(now\)/);
   assert.match(css,/#chartsView \.profile-terminal-validity \.terminal-validity-dates/);
   assert.match(css,/:root\.light #chartsView \.profile-terminal-validity \.terminal-validity-dates/);
 });
@@ -131,7 +131,7 @@ test("updated profile JS/CSS have matching cache-busting URLs in HTML and servic
     assert.ok(match,"HTML must request a versioned "+suffix);
     assert.ok(sw.includes(match[0]),"SW shell must cache the same current "+suffix+" URL");
   }
-  assert.match(app,/role="status" aria-live="polite">'\+terminalValidityIndicator\(\)\.profileMarkup/);
+  assert.match(app,/role="status" aria-live="polite">'\+embeddedTerminalScheduleMarkup\(\)/);
   assert.match(sw,/const CACHE="jeppiran-pwa-[a-z0-9-]+"/); // cache revision is independent of profile revision
 });
 test("manifest synchronization remains mandatory before Pages deployment",()=>{

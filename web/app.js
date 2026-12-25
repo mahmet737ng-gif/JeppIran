@@ -978,7 +978,6 @@ async function loadData(){
     }else if(!selectedAirport && charts.some(c=>c.airport==="OIII"))selectAirport("OIII");
     else if(!selectedAirport)selectAirport(charts[0].airport);
     else if(!selectedChart)renderAirportProfile(selectedAirport);
-    if($("#homeCycle"))$("#homeCycle").textContent=terminalDisplayVersion(m);
     updateTerminalValidityDisplay();
     refreshPositionStatus();
     $("#updateSubtitle").textContent=terminalDisplayVersion(m)+" data • "+Object.keys(m.airports||{}).length+" airports";
@@ -1366,20 +1365,29 @@ function scheduledTerminalCycle(now=Date.now()){
   }
   return null;
 }
+/* Calendar-only presentation for Home and every newly rendered airport.
+   Applying it during initial render prevents the installed-expiry ribbon from
+   flashing before the once-per-minute clock update. Never conflate it with PDF validity. */
 function embeddedTerminalScheduleMarkup(now=Date.now()){
   const scheduled=scheduledTerminalCycle(now);
-  const caption=scheduled?scheduled.cycle+" · "+shortTerminalCycleRange(scheduled)+" 2026":"Schedule unconfirmed";
+  const caption=scheduled?scheduled.cycle+" · "+shortTerminalCycleRange(scheduled)+" "+scheduled.from.getUTCFullYear():"Schedule unconfirmed";
   return '<b class="terminal-validity-label">JEPPESEN SCHEDULE</b>'+
     '<strong class="terminal-validity-status">'+profileEsc(caption)+'</strong>'+
+    (scheduled?'<small class="terminal-schedule-state">SCHEDULE CURRENT</small>':'')+
     '<button type="button" class="jp-terminal-source-info" data-terminal-source-info aria-label="Installed chart source information; not for actual navigation">Source info</button>';
 }
 function showEmbeddedTerminalSourceInfo(){
-  if(!IS_UNIFIED_EFB_EMBED)return;
-  const actual=terminalValidityIndicator(),cycle=terminalRevisionWindow(manifest);
+  const actual=terminalValidityIndicator(),cycle=terminalRevisionWindow(manifest),scheduled=scheduledTerminalCycle();
+  const comparison=expectedTerminalCycleStatus(manifest);
+  const installed="Installed PDF "+(comparison.installed?"V"+comparison.installed:"unverified");
+  const display=comparison.display&&comparison.display!==comparison.installed?" · display V"+comparison.display:"";
   const state=actual.state==="expired"?"Installed/display cycle expired":
     actual.state==="unknown"?"Installed/display cycle unverified":"Display schedule only; source applicability must be verified";
   const dates=cycle?"\nDisplay period: "+utcCycleDate(cycle.from)+" – "+utcCycleDate(new Date(cycle.until.getTime()-86400000)):"";
-  dialog("Chart source information",expectedTerminalCycleText(manifest)+"\n"+state+dates+
+  const schedule=scheduled?"Scheduled issue "+scheduled.cycle+" · "+utcCycleDate(scheduled.from)+" – "+utcCycleDate(new Date(scheduled.until.getTime()-86400000)):"Current issue schedule unconfirmed";
+  const verified=scheduled?.cycle===comparison.expected&&comparison.sourceMatches;
+  dialog("Chart source information",schedule+"\n"+installed+display+"\n"+state+dates+
+    "\n"+(verified?"Source metadata matches the scheduled issue; verify individual charts.":"Scheduled chart package is not verified.")+
     "\nScheduled issue does not validate any installed PDF. SIMULATOR ONLY — NOT FOR ACTUAL NAVIGATION.");
 }
 function refreshUnifiedChartStatus(){
@@ -1389,23 +1397,21 @@ function refreshUnifiedChartStatus(){
   const status=terminalValidityIndicator();
   info.dataset.currency="schedule";info.dataset.actualCurrency=status.state;
   const validity=$("#jpUnifiedChartValidity");if(validity&&validity.innerHTML!==status.detailMarkup)validity.innerHTML=status.detailMarkup;
-  const next="SIM ONLY · "+(info.dataset.position||"POS OFF");
+  // A single quiet source-details affordance remains available during chart
+  // viewing; live/invalid position details are still truthful inside it.
+  const next="Source info";
   if(summary.textContent!==next)summary.textContent=next;
 }
 function updateTerminalValidityDisplay(){
-  const status=terminalValidityIndicator();
+  const status=terminalValidityIndicator(),now=Date.now(),scheduled=scheduledTerminalCycle(now);
   if(IS_UNIFIED_EFB_EMBED)refreshUnifiedChartStatus();
+  const pill=document.getElementById("homeCycle");
+  if(pill)pill.textContent=scheduled?.cycle||"—";
   for(const id of ["homeTerminalValidity","profileTerminalValidity"]){
     const el=document.getElementById(id);
     if(!el)continue;
-    if(IS_UNIFIED_EFB_EMBED){
-      el.dataset.state="schedule";el.dataset.actualState=status.state;
-      const content=embeddedTerminalScheduleMarkup();if(el.innerHTML!==content)el.innerHTML=content;
-      continue;
-    }
-    if(el.dataset.state!==status.state)el.dataset.state=status.state;
-    const content=id==="profileTerminalValidity"?status.profileMarkup:status.markup;
-    if(el.innerHTML!==content)el.innerHTML=content;
+    el.dataset.state=scheduled?"schedule":"schedule-unconfirmed";el.dataset.actualState=status.state;
+    const content=embeddedTerminalScheduleMarkup(now);if(el.innerHTML!==content)el.innerHTML=content;
   }
 }
 function profileValidityMarkup(){
@@ -1690,7 +1696,7 @@ function renderAirportProfile(icao){
       '<span><b>'+profileEsc(surface)+'</b><small>ADC '+adcHeading+'</small></span></button>';
     }).join(""):'<div class="profile-empty">Runway data unavailable; consult current ADC/AIP.</div>';
   root.innerHTML='<div class="profile-shell">'+
-    '<div class="profile-heading"><div><div class="profile-code-row"><strong class="profile-icao">'+profileEsc(icao)+'</strong><span class="profile-chip">'+profileEsc(d.iata||"—")+'</span><button type="button" class="profile-chip" id="profileFavBtn" aria-label="Favorite airport">'+(fav.has(icao)?"★":"☆")+'</button></div><h2>'+profileEsc(name)+'</h2><p>'+profileEsc(meta[1])+(meta[1]&&country?', ':'')+profileEsc(country)+'<span class="profile-elev-inline">Elevation '+(Number.isFinite(d.elevation)?d.elevation.toLocaleString()+' ft':'—')+'</span></p></div><div class="profile-elev"><strong id="profileUtcClock" class="profile-utc-clock" aria-live="off">--:--:-- UTC</strong><small class="profile-coordinates">⌖ '+formattedCoord+'</small><small id="profileLocalTime" class="profile-local-clock" aria-live="off">--:--:--</small><div id="profileTerminalValidity" class="terminal-validity profile-terminal-validity" data-state="unknown" role="status" aria-live="polite">'+terminalValidityIndicator().profileMarkup+'</div></div></div>'+
+    '<div class="profile-heading"><div><div class="profile-code-row"><strong class="profile-icao">'+profileEsc(icao)+'</strong><span class="profile-chip">'+profileEsc(d.iata||"—")+'</span><button type="button" class="profile-chip" id="profileFavBtn" aria-label="Favorite airport">'+(fav.has(icao)?"★":"☆")+'</button></div><h2>'+profileEsc(name)+'</h2><p>'+profileEsc(meta[1])+(meta[1]&&country?', ':'')+profileEsc(country)+'<span class="profile-elev-inline">Elevation '+(Number.isFinite(d.elevation)?d.elevation.toLocaleString()+' ft':'—')+'</span></p></div><div class="profile-elev"><strong id="profileUtcClock" class="profile-utc-clock" aria-live="off">--:--:-- UTC</strong><small class="profile-coordinates">⌖ '+formattedCoord+'</small><small id="profileLocalTime" class="profile-local-clock" aria-live="off">--:--:--</small><div id="profileTerminalValidity" class="terminal-validity profile-terminal-validity" data-state="'+(scheduledTerminalCycle()?"schedule":"schedule-unconfirmed")+'" data-actual-state="'+terminalValidityIndicator().state+'" role="status" aria-live="polite">'+embeddedTerminalScheduleMarkup()+'</div></div></div>'+
     '<div class="profile-cols">'+
       '<section class="profile-card" id="profileWeather"><header><span class="jp-metar-heading"><span>METAR • '+profileEsc(icao)+'</span>'+flightBadge+'</span><small id="profileMetarAge">'+(raw?"Last received / cached":"Loading live METAR…")+'</small></header>'+
         '<span class="metar-raw" id="profileMetarRaw">'+profileEsc(raw||"Waiting for actual METAR…")+'</span>'+
@@ -3874,15 +3880,16 @@ function startUnifiedEfbPosition(){
   });
   ready();
 }
+// Source information is accessible in both embedded and standalone chart views.
+document.addEventListener("click",event=>{
+  const info=event.target?.closest?.("[data-terminal-source-info]");
+  if(info){event.preventDefault();showEmbeddedTerminalSourceInfo();}
+});
 if(IS_UNIFIED_EFB_EMBED){
   // Critical embed controls are hidden directly as well as by versioned CSS.
-  const embeddedHidden=[...document.querySelectorAll('[data-route="simulator"],#simulatorView,#positionSourceDialog,.chart-layout-standalone-note,.cycle-pill'),
+  const embeddedHidden=[...document.querySelectorAll('[data-route="simulator"],#simulatorView,#positionSourceDialog,.chart-layout-standalone-note,.cycle-pill,#positionStatusBtn,#viewerPositionBadge'),
     document.querySelector('#chartLayoutSettings input[value="carousel"]')?.closest("label")].filter(Boolean);
   for(const el of embeddedHidden){el.hidden=true;el.style.setProperty("display","none","important");}
-  document.addEventListener("click",event=>{
-    const info=event.target?.closest?.("[data-terminal-source-info]");
-    if(info){event.preventDefault();showEmbeddedTerminalSourceInfo();}
-  });
   startUnifiedEfbPosition();
   startUnifiedEfbPinchBridge();
 }else{

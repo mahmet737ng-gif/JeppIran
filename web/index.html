@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-jeppiran-build="2623-terminal-cycle-display-r6">
+<html lang="en" data-jeppiran-build="terminal-schedule-r7">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=yes">
@@ -48,7 +48,7 @@
   <link rel="stylesheet" href="./preview-classic-embed.css?v=r8" />
   <link rel="stylesheet" href="./chart-margin-tree.css?v=2621-margin-tree-readable-r4-ipad-clock-safe" />
   <link rel="stylesheet" href="./brand-wordmark.css?v=jp-flight-j-20261022-r1">
-  <link rel="stylesheet" href="./unified-efb-embed-r5.css?v=2623-unified-efb-r5">
+  <link rel="stylesheet" href="./unified-efb-embed-r7.css?v=terminal-schedule-r7">
 </head>
 <body>
   <div id="app">
@@ -97,7 +97,7 @@
               <path d="M583 133l24-7 9-18 7 2-2 20 32 8 4 8-37-1-18 19-7-3 9-22-23-1z" fill="#f1f8ff" stroke="#49c9fb" stroke-width="1"/>
             </svg>
           </div>
-          <div class="home-capsules"><span class="utc-clock" id="homeUtc">--:--Z&nbsp; UTC</span><div id="homeTerminalValidity" class="terminal-validity home-terminal-validity" data-state="unknown" role="status" aria-live="polite">TERMINAL CHARTS · Checking cycle…</div><span class="cycle-pill">DISPLAY CYCLE <b id="homeCycle">V2623</b></span></div>
+          <div class="home-capsules"><span class="utc-clock" id="homeUtc">--:--Z&nbsp; UTC</span><div id="homeTerminalValidity" class="terminal-validity home-terminal-validity" data-state="unknown" role="status" aria-live="polite">JEPPESEN SCHEDULE · Checking cycle…</div><span class="cycle-pill">SCHEDULE CYCLE <b id="homeCycle">—</b></span></div>
         </div>
         <section class="cards home-tiles" aria-label="Main navigation">
           <button class="home-card" data-route="charts"><span class="card-icon">▱</span><span><b>Charts</b><small>Airport charts</small></span></button>
@@ -301,7 +301,7 @@
   </div>
 
   <details id="jpUnifiedChartStatus" data-state="off" data-currency="unknown">
-    <summary id="jpUnifiedChartStatusSummary">SIM ONLY · POS OFF</summary>
+    <summary id="jpUnifiedChartStatusSummary" aria-label="Source, position and chart information">Source info</summary>
     <div class="jp-unified-chart-status-details">
       <p>Simulator use only · Not for actual navigation.</p>
       <p id="jpUnifiedPositionDetail" role="status">Waiting for simulator position.</p>
@@ -476,7 +476,7 @@
   <script src="./airport-briefings-preload.js?v=2621-batch78-instant-r2" defer></script>
   <script src="./notam-service.js?v=2621-notam-relay-clean-r3" defer></script>
   <script src="./metar-flight-category.js?v=2621-wxrules-v1" defer></script>
-  <script src="./app.js?v=2623-validity-r1-unified-efb-r6" defer></script>
+  <script src="./app.js?v=terminal-schedule-r7" defer></script>
   <script src="./chart-margin-tree.js?v=2621-chart-margin-tree-r4-ipad-clock-zoom-sync-unified-efb-r1" defer></script>
   <script src="./offline-manager.js?v=2621-auto-sync-r4-sw-integrity-bypass" defer></script>
   <script src="./cdfa-margin-overlay.js?v=2621-cdfa-ipad-column-fit-r3" defer></script>

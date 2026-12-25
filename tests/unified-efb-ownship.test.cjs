@@ -74,19 +74,19 @@ test('embedded UI changes do not replace the chart, marker or native standalone 
  assert.match(productionFunction('updateAircraftMarker'),/marker\.innerHTML=aircraftMarkerMarkup\(\)/);
  const tree=read('web/chart-margin-tree.js');
  assert.match(tree,/open=!unifiedEmbed/);assert.match(tree,/jeppiran-chart-selected.*open=false/);
- const css=read('web/unified-efb-embed-r5.css');
+ const css=read('web/unified-efb-embed-r7.css');
  assert.match(css,/jp-unified-efb-embed.*\.airport-pane/);
  assert.match(css,/jp-airport-picker-open.*\.airport-pane/);
  assert.match(css,/jp-unified-efb-embed #chartsView\.chart-open #fullscreenBtn/);
  const html=read('web/index.html'),sw=read('web/service-worker.js');
- for(const name of ['app.js','chart-margin-tree.js','unified-efb-embed-r5.css']){
+ for(const name of ['app.js','chart-margin-tree.js','unified-efb-embed-r7.css']){
    const q=html.match(new RegExp('\\./'+name.replace('.','\\.')+'\\?v=[^"\\s]+'))?.[0];
    assert.ok(q&&sw.includes(q),name+' cached with exact same revision');
  }
 });
 
 test('Classic EFB ignores standalone carousel preferences and the embedded simulator controls are hidden',()=>{
- const html=read('web/index.html'),css=read('web/unified-efb-embed-r5.css');
+ const html=read('web/index.html'),css=read('web/unified-efb-embed-r7.css');
  const body=html.slice(html.indexOf('<script id="charts-layout-preference-classic-default-r3">'),html.indexOf('</script>',html.indexOf('<script id="charts-layout-preference-classic-default-r3">'))).replace(/^<script[^>]+>/,'');
  function setting(embed){
   let stored='carousel',writes=0,assigned=0;
@@ -159,9 +159,9 @@ test('current expected terminal cycle is schedule only: actual older source or i
 });
 test('new embed stylesheet has unique path and exact cache fetch instead of stale query-insensitive snapshot',()=>{
  const html=read('web/index.html'),sw=read('web/service-worker.js');
- assert.match(html,/unified-efb-embed-r5\.css\?v=2623-unified-efb-r5/);
- assert.match(sw,/unified-efb-embed-r5\.css\?v=2623-unified-efb-r5/);
- const block=sw.slice(sw.indexOf('if(url.pathname.endsWith("/unified-efb-embed-r5.css"))'),sw.indexOf('// New NOTAM UI'));
+ assert.match(html,/unified-efb-embed-r7\.css\?v=terminal-schedule-r7/);
+ assert.match(sw,/unified-efb-embed-r7\.css\?v=terminal-schedule-r7/);
+ const block=sw.slice(sw.indexOf('if(url.pathname.endsWith("/unified-efb-embed-r7.css")||'),sw.indexOf('// New NOTAM UI'));
  assert.match(block,/fetch\(event\.request,\{cache:"no-store"\}\)/);
  assert.match(block,/cache\.match\(event\.request\)/);
  assert.doesNotMatch(block,/ignoreSearch|localFallback|caches\.delete/);
@@ -181,11 +181,13 @@ test('embedded schedule uses official 2026 dates, independent of installed files
  assert.equal(at('2027-01-01T00:00:00Z'),null);
  const markup=ctx.embeddedTerminalScheduleMarkup(Date.parse('2026-12-24T00:00:00Z'));
  assert.match(markup,/JEPPESEN SCHEDULE.*2626 · Dec18–Dec31 2026/);
- assert.match(markup,/Source info/);assert.doesNotMatch(markup,/UPDATE OVERDUE|VALID FROM|CURRENT|Installed PDF/);
+ assert.match(markup,/Source info/);assert.doesNotMatch(markup,/UPDATE OVERDUE|VALID FROM|Installed PDF/);
  assert.match(ctx.embeddedTerminalScheduleMarkup(Date.parse('2027-01-01')),/Schedule unconfirmed/);
  assert.match(productionFunction('updateTerminalValidityDisplay'),/el\.dataset\.actualState=status\.state/);
  assert.match(productionFunction('showEmbeddedTerminalSourceInfo'),/Installed\/display cycle expired/);
- assert.match(productionFunction('refreshUnifiedChartStatus'),/SIM ONLY/);
+ assert.match(productionFunction('refreshUnifiedChartStatus'),/Source info/);
+ assert.doesNotMatch(productionFunction('refreshUnifiedChartStatus'),/SIM ONLY|SIM LIVE/);
+ assert.match(markup,/SCHEDULE CURRENT/);
  assert.doesNotMatch(productionFunction('refreshUnifiedChartStatus'),/EXPIRED/);
 });
 
@@ -213,4 +215,31 @@ test('auto airport selection waits for authentic chart index, never creates a fa
  ctx.selectedChart=null;ctx.embeddedAirportManual=true;ctx.applyEmbeddedAirportContext();assert.equal(calls.length,1);
  ctx.embeddedAirportManual=false;ctx.applyEmbeddedAirportContext();assert.equal(calls.length,2);
  ctx.embeddedAirportContext={icao:'ZZZZ',generation:2};ctx.applyEmbeddedAirportContext();assert.equal(calls.length,2);assert.match(get('#airportProfile').innerHTML,/ZZZZ.*No charts/);
+});
+
+test('both Home and new airport profiles use calendar immediately, actual stale source still available only as source detail',()=>{
+ const manifest={version:'V2621',cycle:'2621',display_cycle:'2623',display_effective_from:'2026-11-05',display_effective_to:'2026-11-19'};
+ class Clock extends Date{static now(){return Date.parse('2026-12-25T12:00:00Z')}}
+ const functions=['terminalDisplayCycle','shortTerminalCycleRange','terminalRevisionWindow','parseUtcCycleDate','utcCycleDate','expectedTerminalCycleStatus','expectedTerminalCycleText','expectedTerminalCycleMarkup','expectedTerminalCycleCompactMarkup','terminalValidityIndicator','scheduledTerminalCycle','embeddedTerminalScheduleMarkup','showEmbeddedTerminalSourceInfo','refreshUnifiedChartStatus','updateTerminalValidityDisplay'];
+ for(const embedded of [true,false]){
+  const els=new Map(),get=id=>{if(!els.has(id))els.set(id,{innerHTML:'',textContent:'',dataset:{position:'SIM LIVE'}});return els.get(id)};
+  let detail;
+  const ctx={manifest,Date:Clock,Intl,profileEsc:String,IS_UNIFIED_EFB_EMBED:embedded,document:{getElementById:get},$:s=>get(s.replace(/^#/,'')),dialog:(title,msg)=>detail={title,msg}};
+  vm.createContext(ctx);vm.runInContext(functions.map(productionFunction).join('\n'),ctx);ctx.updateTerminalValidityDisplay();
+  for(const id of ['homeTerminalValidity','profileTerminalValidity']){
+   const el=get(id);assert.equal(el.dataset.state,'schedule');assert.equal(el.dataset.actualState,'expired');
+   assert.match(el.innerHTML,/JEPPESEN SCHEDULE.*2626 · Dec18–Dec31 2026.*SCHEDULE CURRENT/);
+   assert.match(el.innerHTML,/Source info/);assert.doesNotMatch(el.innerHTML,/UPDATE OVERDUE|VALID FROM|Installed PDF|SIM ONLY|SIM LIVE/);
+  }
+  assert.equal(get('homeCycle').textContent,'2626');ctx.showEmbeddedTerminalSourceInfo();
+  assert.match(detail.msg,/Installed PDF V2621.*display V2623/);assert.match(detail.msg,/cycle expired/);
+  assert.match(detail.msg,/Scheduled chart package is not verified/);assert.match(detail.msg,/NOT FOR ACTUAL NAVIGATION/);
+  if(embedded){assert.equal(get('jpUnifiedChartStatusSummary').textContent,'Source info');assert.match(get('jpUnifiedChartValidity').innerHTML,/UPDATE OVERDUE/);}
+ }
+ assert.match(productionFunction('renderAirportProfile'),/id="profileTerminalValidity"[^\n]*data-state="'\+\(scheduledTerminalCycle\(\)\?/);
+ assert.match(productionFunction('renderAirportProfile'),/aria-live="polite">'\+embeddedTerminalScheduleMarkup\(\)/);
+ assert.doesNotMatch(productionFunction('renderAirportProfile'),/terminalValidityIndicator\(\)\.profileMarkup/);
+ const html=read('web/index.html');assert.match(html,/SCHEDULE CYCLE <b id="homeCycle">—/);
+ assert.match(html,/id="jpUnifiedChartStatusSummary"[^>]*>Source info/);
+ assert.match(read('web/unified-efb-embed-r7.css'),/#positionStatusBtn,\s*html\.jp-unified-efb-embed #viewerPositionBadge\{display:none!important\}/);
 });
