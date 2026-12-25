@@ -30,24 +30,41 @@ async function waitForServer(){
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.on("pageerror",error=>console.error("PROFILE QA JS ERROR:",error.message,error.stack||""));
   page.on("requestfailed",request=>console.error("PROFILE QA REQUEST FAILED:",request.url(),request.failure()?.errorText||""));
+  // Fix the official 2026 issue interval independently of CI wall-clock time.
+  await page.clock.setFixedTime(new Date("2026-12-25T12:00:00Z"));
   await page.goto(base+"#charts",{waitUntil:"domcontentloaded"});
   await page.waitForTimeout(2500);
   console.log("PROFILE QA STARTUP:",JSON.stringify(await page.evaluate(()=>({
     hash:location.hash,activeViews:[...document.querySelectorAll(".view.active")].map(e=>e.id),
-    selectorCount:document.querySelectorAll("#profileTerminalValidity .terminal-date-start b").length,
+    selectorCount:document.querySelectorAll("#profileTerminalValidity .terminal-validity-status").length,
     profilePreview:document.getElementById("airportProfile")?.innerText.slice(0,500),
     chartCount:document.querySelectorAll("#airportList .airport-item").length,
     ready:window.JEPPIRAN_NAV_READY,
     scripts:[...document.scripts].filter(s=>s.src&&s.src.includes("app.js")).map(s=>s.src)
   }))));
 
-  const from=page.locator("#profileTerminalValidity .terminal-date-start b");
-  const to=page.locator("#profileTerminalValidity .terminal-date-end b");
-  await from.waitFor({state:"visible",timeout:18000});
-  await to.waitFor({state:"visible",timeout:10000});
-  assert.equal((await from.innerText()).trim(),"05 Nov 2026","visible starting date in OIII");
-  assert.equal((await to.innerText()).trim(),"19 Nov 2026","visible final date in OIII");
+  const schedule=page.locator("#profileTerminalValidity .terminal-validity-status");
+  const scheduleState=page.locator("#profileTerminalValidity .terminal-schedule-state");
+  await schedule.waitFor({state:"visible",timeout:18000});
+  await scheduleState.waitFor({state:"visible",timeout:10000});
+  assert.equal((await schedule.innerText()).trim(),"2626 · Dec18–Dec31 2026","visible official terminal issue calendar in OIII");
+  assert.equal((await scheduleState.innerText()).trim(),"SCHEDULE CURRENT");
   assert.ok(await page.locator("#profileUtcClock").isVisible(),"UTC clock above dates");
+  const ribbon=page.locator("#profileTerminalValidity");
+  assert.equal(await ribbon.getAttribute("data-state"),"schedule");
+  assert.equal(await ribbon.getAttribute("data-actual-state"),"expired","actual installed/display currency remains expired");
+  assert.doesNotMatch(await ribbon.innerText(),/UPDATE OVERDUE|VALID FROM|Installed PDF/);
+  // The current publication calendar is NOT installed chart validity. The
+  // actual expired source and navigation limitation remain user-accessible.
+  await ribbon.locator("[data-terminal-source-info]").click();
+  await page.locator("#messageDialog[open]").waitFor({state:"visible",timeout:5000});
+  const source=await page.locator("#dialogText").innerText();
+  assert.match(source,/Installed PDF V2621.*display V2623/);
+  assert.match(source,/Installed\/display cycle expired/);
+  assert.match(source,/Display period: 05 Nov 2026 – 19 Nov 2026/);
+  assert.match(source,/Scheduled chart package is not verified/);
+  assert.match(source,/NOT FOR ACTUAL NAVIGATION/);
+  await page.locator("#dialogClose").click();
   // Confirm real Chrome uses the reviewed apron headings while retaining source chart identities.
   await page.waitForFunction(()=>
     displayChartName(charts.find(c=>c.page===382))==="AIRCRAFT PARKING CHART (APRON 1 / PASSENGER APRON)" &&
@@ -57,6 +74,8 @@ async function waitForServer(){
     "Source chart data and georeference keys are unchanged despite the display title");
   // Real regression: inspect VISIBLE airport tree and chart viewer toolbar.
   await page.evaluate(()=>{ selectAirport("OIIE"); expanded.add("Airport"); renderAirports(""); });
+  assert.equal(await schedule.innerText(),"2626 · Dec18–Dec31 2026","a newly rendered airport must never flash stale source validity");
+  assert.doesNotMatch(await ribbon.innerText(),/UPDATE OVERDUE/);
   for(const [number,title] of [
     ["20-9B","AIRCRAFT PARKING CHART (APRON 1 / PASSENGER APRON)"],
     ["20-9C","AIRCRAFT PARKING CHART (APRON 2 CARGO / APRON 3 SALAM)"]
@@ -217,7 +236,7 @@ async function waitForServer(){
   assert.equal(await page.locator("#profileValidity").count(),0,"no standalone card");
   const positions=await page.evaluate(()=>{
    const clock=document.querySelector("#profileUtcClock").getBoundingClientRect();
-   const period=document.querySelector("#profileTerminalValidity .terminal-validity-dates").getBoundingClientRect();
+   const period=document.querySelector("#profileTerminalValidity").getBoundingClientRect();
    const header=document.querySelector("#airportProfile .profile-heading").getBoundingClientRect();
    return {clockBottom:clock.bottom,periodTop:period.top,periodWidth:period.width,headerBottom:header.bottom};
   });
@@ -318,8 +337,12 @@ async function waitForServer(){
    document.querySelectorAll(".view").forEach(e=>e.classList.remove("active"));
    document.getElementById("homeView").classList.add("active");
   });
-  assert.ok(await page.locator("#homeTerminalValidity").isVisible(),"Home status still visible");
-  assert.equal(await page.locator("#homeTerminalValidity .terminal-validity-dates").count(),0,
+  const home=page.locator("#homeTerminalValidity");
+  assert.ok(await home.isVisible(),"Home schedule still visible");
+  assert.match(await home.innerText(),/2626 · Dec18–Dec31 2026/);
+  assert.match(await home.innerText(),/SCHEDULE CURRENT/);
+  assert.doesNotMatch(await home.innerText(),/UPDATE OVERDUE|Installed PDF/);
+  assert.equal(await home.locator(".terminal-validity-dates").count(),0,
    "Home must not gain detailed validity dates");
 
   // Real Update route must not show the obsolete "Chart data" popup.
@@ -341,9 +364,9 @@ async function waitForServer(){
    document.getElementById("chartsView").classList.add("active");
    document.documentElement.classList.add("light");
   });
-  assert.ok(await from.isVisible(),"date range visible in light mode");
-  assert.ok(await to.isVisible(),"valid-to date visible in light mode");
-  console.log("PASS real Chrome UI: OIII terminal 05 Nov–19 Nov 2026, dates below UTC, no standalone card, Home unchanged, light mode visible.");
+  assert.ok(await schedule.isVisible(),"schedule date range visible in light mode");
+  assert.ok(await scheduleState.isVisible(),"schedule state visible in light mode");
+  console.log("PASS real Chrome UI: OIII scheduled issue 2626 Dec18–31 2026, actual older source still disclosed, dates below UTC, no standalone card, Home and light mode visible.");
  }finally{
   if(browser)await browser.close();
   server.kill("SIGTERM");
